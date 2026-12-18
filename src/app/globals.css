@@ -105,8 +105,7 @@ body {
   --accent: #1f4fd8;
   --perf: #98a2b3;
   --notch: 7px;
-  --stub-h: 84px; /* stacked layout: stub height */
-  --stub-w: 108px; /* side-by-side layout: stub width */
+  --stub-w: 88px; /* tear-off stub width (a bit wider on larger screens) */
   position: relative;
   transition: transform 0.2s ease, filter 0.2s ease;
   filter: drop-shadow(0 1px 2px rgb(16 24 40 / 0.1));
@@ -144,23 +143,23 @@ body {
 .ticket-paper {
   position: relative;
   display: grid;
-  grid-template-rows: 1fr var(--stub-h);
+  grid-template-columns: minmax(0, 1fr) var(--stub-w);
   border: 1px solid var(--rule);
   border-radius: 6px;
   color: var(--ink);
   background: var(--paper);
   /* punched notches where the stub tears off */
   -webkit-mask:
-    radial-gradient(circle var(--notch) at 0 calc(100% - var(--stub-h)), #0000 97%, #000) left / 51% 100% no-repeat,
-    radial-gradient(circle var(--notch) at 100% calc(100% - var(--stub-h)), #0000 97%, #000) right / 51% 100% no-repeat;
+    radial-gradient(circle var(--notch) at calc(100% - var(--stub-w)) 0, #0000 97%, #000) top / 100% 51% no-repeat,
+    radial-gradient(circle var(--notch) at calc(100% - var(--stub-w)) 100%, #0000 97%, #000) bottom / 100% 51% no-repeat;
   mask:
-    radial-gradient(circle var(--notch) at 0 calc(100% - var(--stub-h)), #0000 97%, #000) left / 51% 100% no-repeat,
-    radial-gradient(circle var(--notch) at 100% calc(100% - var(--stub-h)), #0000 97%, #000) right / 51% 100% no-repeat;
+    radial-gradient(circle var(--notch) at calc(100% - var(--stub-w)) 0, #0000 97%, #000) top / 100% 51% no-repeat,
+    radial-gradient(circle var(--notch) at calc(100% - var(--stub-w)) 100%, #0000 97%, #000) bottom / 100% 51% no-repeat;
 }
 
 .ticket-stub {
   position: relative;
-  border-top: 2px dashed var(--perf);
+  border-left: 2px dashed var(--perf);
   background: var(--stub);
 }
 
@@ -186,20 +185,7 @@ body {
 .ticket-route::after { right: -4px; }
 
 @media (min-width: 640px) {
-  .ticket-paper {
-    grid-template-rows: none;
-    grid-template-columns: 1fr var(--stub-w);
-    -webkit-mask:
-      radial-gradient(circle var(--notch) at calc(100% - var(--stub-w)) 0, #0000 97%, #000) top / 100% 51% no-repeat,
-      radial-gradient(circle var(--notch) at calc(100% - var(--stub-w)) 100%, #0000 97%, #000) bottom / 100% 51% no-repeat;
-    mask:
-      radial-gradient(circle var(--notch) at calc(100% - var(--stub-w)) 0, #0000 97%, #000) top / 100% 51% no-repeat,
-      radial-gradient(circle var(--notch) at calc(100% - var(--stub-w)) 100%, #0000 97%, #000) bottom / 100% 51% no-repeat;
-  }
-  .ticket-stub {
-    border-top: 0;
-    border-left: 2px dashed var(--perf);
-  }
+  .ticket { --stub-w: 108px; }
 }
 
 .ticket .ticket-paper.ticket-paper-editing {
@@ -231,9 +217,10 @@ body {
 /* ---- Small global touches of the palette ---------------------------- */
 
 /* A thin brand rule across the very top of every page: blue, with a short red
-   lead-in. Fixed and non-interactive, so it never affects layout. */
+   lead-in. Sits at the top of the page (scrolls away with it) and is
+   non-interactive, so it never affects layout. */
 .brand-rule {
-  position: fixed;
+  position: absolute;
   inset: 0 0 auto 0;
   z-index: 70;
   height: 3px;

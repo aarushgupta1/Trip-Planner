@@ -328,16 +328,16 @@ export default function TripCard({
         </div>
 
         {/* ---- tear-off stub ---- */}
-        <div className="ticket-stub pointer-events-none flex items-center justify-between gap-3 px-5 py-3 sm:flex-col sm:justify-center sm:gap-2 sm:px-3 sm:py-4">
-          <div className="text-left sm:text-center">
+        <div className="ticket-stub pointer-events-none flex flex-col items-center justify-center gap-2 px-2 py-4 sm:px-3">
+          <div className="text-center">
             <div className="font-mono text-[11px] tracking-[0.1em] text-[var(--accent)]">{s.month.toUpperCase()}</div>
-            <div className="text-4xl sm:text-[38px] font-semibold leading-none tracking-tight text-[var(--accent)]">{s.day}</div>
+            <div className="text-[34px] sm:text-[38px] font-semibold leading-none tracking-tight text-[var(--accent)]">{s.day}</div>
             <div className="mt-0.5 text-[10px] text-[var(--muted)]">{s.year}</div>
           </div>
 
           <svg
             viewBox={`0 0 ${barWidth} 24`}
-            className="h-5 w-20 shrink-0 text-[var(--ink)] opacity-60"
+            className="h-5 w-14 shrink-0 text-[var(--ink)] opacity-60 sm:w-20"
             preserveAspectRatio="none"
             aria-hidden
           >
@@ -347,7 +347,7 @@ export default function TripCard({
           </svg>
 
           {isOwner && (
-            <div className="pointer-events-auto relative z-10 flex items-center gap-0.5 sm:absolute sm:bottom-1 sm:right-1">
+            <div className="pointer-events-auto absolute bottom-1 right-1 z-10 flex items-center gap-0.5">
               <button
                 onClick={() => setEditing(true)}
                 title="Edit trip: name, type, dates and cities"

@@ -283,41 +283,81 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
       return best?.id ?? null;
     };
 
+    // Pointer handling: one finger/mouse spins the globe, two fingers pinch to zoom.
+    const pointers = new Map<number, [number, number]>();
     let last: [number, number] | null = null;
     let moved = 0;
+    let pinch: { dist: number; scale: number } | null = null;
+    let pinched = false;
     const pos = (e: PointerEvent): [number, number] => {
       const r = el.getBoundingClientRect();
       return [e.clientX - r.left, e.clientY - r.top];
     };
+    const pinchDist = () => {
+      const [a, b] = [...pointers.values()];
+      return Math.hypot(a[0] - b[0], a[1] - b[1]);
+    };
+    // Drop out of a replay. After a replay the globe zooms back out, unless
+    // the person is zooming themselves.
+    const endReplay = (zoomBack: boolean) => {
+      if (!replay.current) return;
+      replay.current = null;
+      setReplaying(null);
+      view.current.scaleTarget = zoomBack ? view.current.beforeReplay : null;
+    };
     const down = (e: PointerEvent) => {
       el.setPointerCapture(e.pointerId);
-      last = pos(e); moved = 0;
-      view.current.dragging = true; view.current.target = null;
-      view.current.scaleTarget = null;
-      if (replay.current) { replay.current = null; setReplaying(null); }
+      pointers.set(e.pointerId, pos(e));
+      view.current.target = null;
+      if (pointers.size === 1) {
+        last = pos(e); moved = 0; pinched = false;
+        view.current.dragging = true;
+        if (!replay.current) view.current.scaleTarget = null;
+      } else if (pointers.size === 2) {
+        pinch = { dist: pinchDist() || 1, scale: view.current.scale };
+        pinched = true;
+        view.current.dragging = false;
+        view.current.scaleTarget = null;
+        endReplay(false);
+      }
     };
     const move = (e: PointerEvent) => {
       const p = pos(e);
+      if (pointers.has(e.pointerId)) pointers.set(e.pointerId, p);
+      if (pinch && pointers.size >= 2) {
+        view.current.scale = Math.max(0.8, Math.min(3, pinch.scale * (pinchDist() / pinch.dist)));
+        return;
+      }
       if (last && view.current.dragging) {
         const k = 0.35 / view.current.scale;
         const dx = p[0] - last[0]; const dy = p[1] - last[1];
         moved += Math.abs(dx) + Math.abs(dy);
+        if (moved > 6) endReplay(true);
         view.current.rot = [view.current.rot[0] + dx * k, Math.max(-80, Math.min(80, view.current.rot[1] - dy * k))];
         last = p;
-      } else {
+      } else if (e.pointerType === 'mouse') {
         const id = tripAt(p[0], p[1]);
         if (id !== hoverRef.current) setHoverBoth(id);
         el.style.cursor = id ? 'pointer' : 'grab';
       }
     };
-    const up = (e: PointerEvent) => {
+    const release = (e: PointerEvent, click: boolean) => {
+      pointers.delete(e.pointerId);
+      if (pointers.size < 2) pinch = null;
+      if (pointers.size === 1) {
+        // one finger left after a pinch: carry on spinning from where it is, no jump
+        last = [...pointers.values()][0]; view.current.dragging = true; moved = 99;
+        return;
+      }
       view.current.dragging = false; last = null;
-      if (moved < 5) {
+      if (click && !pinched && moved < 5) {
         const p = pos(e);
         const id = tripAt(p[0], p[1]);
         if (id) router.push(`/trips/${id}`);
       }
     };
+    const up = (e: PointerEvent) => release(e, true);
+    const cancel = (e: PointerEvent) => release(e, false); // e.g. the browser took the gesture to scroll the page
     // Two-finger scrolling must keep scrolling the page. A trackpad pinch
     // arrives as a wheel event with ctrlKey set (and Ctrl+scroll does the same
     // with a mouse), so only those zoom the globe.
@@ -330,12 +370,14 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
     el.addEventListener('pointerdown', down);
     el.addEventListener('pointermove', move);
     el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', cancel);
     el.addEventListener('wheel', wheel, { passive: false });
     return () => {
       cancelAnimationFrame(raf); ro.disconnect(); io.disconnect();
       el.removeEventListener('pointerdown', down);
       el.removeEventListener('pointermove', move);
       el.removeEventListener('pointerup', up);
+      el.removeEventListener('pointercancel', cancel);
       el.removeEventListener('wheel', wheel);
     };
   }, [router]);
