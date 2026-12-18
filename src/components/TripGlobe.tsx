@@ -318,10 +318,14 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
         if (id) router.push(`/trips/${id}`);
       }
     };
+    // Two-finger scrolling must keep scrolling the page. A trackpad pinch
+    // arrives as a wheel event with ctrlKey set (and Ctrl+scroll does the same
+    // with a mouse), so only those zoom the globe.
     const wheel = (e: WheelEvent) => {
+      if (!e.ctrlKey) return;
       e.preventDefault();
       view.current.scaleTarget = null;
-      view.current.scale = Math.max(0.8, Math.min(3, view.current.scale * (e.deltaY < 0 ? 1.1 : 0.9)));
+      view.current.scale = Math.max(0.8, Math.min(3, view.current.scale * Math.exp(-e.deltaY * 0.01)));
     };
     el.addEventListener('pointerdown', down);
     el.addEventListener('pointermove', move);
@@ -339,12 +343,16 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
   return (
     <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-800 dark:bg-gray-900">
       <div className="grid items-center gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,16rem)]">
-        <div ref={wrap} className="mx-auto w-full max-w-[26rem]">
+        <div ref={wrap} className="relative mx-auto w-full max-w-[26rem]">
+          <div className="absolute bottom-1 right-1 flex flex-col overflow-hidden rounded-lg border border-gray-200 bg-white/90 text-gray-600 shadow-sm">
+            <button type="button" aria-label="Zoom in" onClick={() => { view.current.scaleTarget = Math.min(3, view.current.scale * 1.3); }} className="px-2 py-0.5 text-base leading-none hover:bg-gray-100">+</button>
+            <button type="button" aria-label="Zoom out" onClick={() => { view.current.scaleTarget = Math.max(0.8, view.current.scale / 1.3); }} className="border-t border-gray-200 px-2 py-0.5 text-base leading-none hover:bg-gray-100">−</button>
+          </div>
           <canvas
             ref={canvas}
-            className="block w-full cursor-grab touch-none select-none"
+            className="block w-full cursor-grab touch-pan-y select-none"
             role="img"
-            aria-label="Globe showing the routes of your trips. Drag to rotate, scroll to zoom, click a route to open it."
+            aria-label="Globe showing the routes of your trips. Drag to rotate, pinch or use the zoom buttons to zoom, click a route to open it."
             onPointerLeave={() => { if (!view.current.dragging && !replay.current) { setHoverBoth(null); view.current.spinning = !reduceMotion.current; } }}
           />
         </div>
@@ -382,7 +390,7 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
           ))}
         </ul>
       </div>
-      <p className="mt-2 text-center font-mono text-[10px] uppercase tracking-[0.14em] text-gray-400">Drag to spin · scroll to zoom · click a route to open · ▶ replays a trip</p>
+      <p className="mt-2 text-center font-mono text-[10px] uppercase tracking-[0.14em] text-gray-400">Drag to spin · pinch or +/− to zoom · click a route to open · ▶ replays a trip</p>
     </div>
   );
 }
