@@ -880,7 +880,7 @@ export default function CalendarBoard({
           <div className="flex-1 flex flex-col overflow-hidden min-w-0">
             {/* Pinned to the bottom-left of the screen so it never depends on
                 how long the lodging list or the calendar is. */}
-            <div className="fixed bottom-9 left-5 z-40 flex items-center gap-3">
+            <div className="fixed bottom-10 left-5 z-40 flex items-center gap-3">
               {/* A thought bubble, with the little trail of bubbles heading for the corner. */}
               <div className="memory-bubble relative">
                 <button
@@ -891,8 +891,8 @@ export default function CalendarBoard({
                   <Camera size={16} className="text-blue-600" />
                   Memories
                 </button>
-                <span className="memory-dot" style={{ width: 11, height: 11, left: 14, bottom: -13 }} aria-hidden />
-                <span className="memory-dot" style={{ width: 6, height: 6, left: 5, bottom: -23 }} aria-hidden />
+                <span className="memory-dot" style={{ width: 15, height: 15, left: 16, bottom: -18 }} aria-hidden />
+                <span className="memory-dot" style={{ width: 10, height: 10, left: 7, bottom: -32 }} aria-hidden />
               </div>
               <SyncStatus sync={sync} isOnline={isOnline} />
             </div>
