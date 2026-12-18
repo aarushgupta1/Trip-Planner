@@ -118,9 +118,34 @@ export default function MemoriesPanel({ tripId, onClose }: { tripId: string; onC
     if ('error' in r) { setPhotos(before); setError(r.error); }
   };
 
+  // The photos sit side by side in a strip. Moving to a neighbour slides the
+  // strip across, and your finger drags it directly (see the swipe code below).
+  const GAP = 16;
+  const SLIDE_MS = 240;
+  const strip = useRef<HTMLDivElement>(null);
+  const [offset, setOffset] = useState(0); // how far the strip is dragged/slid, px
+  const [sliding, setSliding] = useState(false);
+  const slideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (slideTimer.current) clearTimeout(slideTimer.current); }, []);
+
   const step = (d: number) => {
     const next = flat[viewIdx + d];
-    if (next) setOpen(next.id);
+    const width = strip.current?.clientWidth ?? 0;
+    if (sliding) return;
+    setSliding(true);
+    if (!next || !width) {
+      setOffset(0); // nothing that way: spring back
+      slideTimer.current = setTimeout(() => setSliding(false), SLIDE_MS);
+      return;
+    }
+    setOffset(-d * (width + GAP));
+    slideTimer.current = setTimeout(() => {
+      // Swap which photo is "current" and reset the strip in the same render,
+      // so nothing visibly jumps.
+      setSliding(false);
+      setOffset(0);
+      setOpen(next.id);
+    }, SLIDE_MS);
   };
 
   // Esc closes the photo (and arrow keys move between photos).
@@ -135,33 +160,40 @@ export default function MemoriesPanel({ tripId, onClose }: { tripId: string; onC
     return () => window.removeEventListener('keydown', onKey, true);
   });
 
-  // Swipe left/right on the photo to move between photos. The photo follows
-  // the finger, then slides back (or on to the next one) when released.
-  const swipe = useRef<{ x: number; y: number; id: number; locked: boolean } | null>(null);
-  const [dragX, setDragX] = useState(0);
+  // Swiping: the strip follows your finger, so you see the neighbouring photo
+  // arrive before you let go (like the iPhone Photos app). A quick flick or a
+  // drag past a quarter of the width moves on; otherwise it springs back.
+  const swipe = useRef<{ x: number; y: number; id: number; locked: boolean; t: number; lastX: number; lastT: number; v: number } | null>(null);
   const swipeDown = (e: React.PointerEvent) => {
-    if (e.pointerType === 'mouse') return;
-    swipe.current = { x: e.clientX, y: e.clientY, id: e.pointerId, locked: false };
+    if (e.pointerType === 'mouse' || sliding) return;
+    swipe.current = { x: e.clientX, y: e.clientY, id: e.pointerId, locked: false, t: e.timeStamp, lastX: e.clientX, lastT: e.timeStamp, v: 0 };
   };
   const swipeMove = (e: React.PointerEvent) => {
     const s0 = swipe.current;
     if (!s0 || s0.id !== e.pointerId) return;
     const dx = e.clientX - s0.x;
     const dy = e.clientY - s0.y;
-    if (!s0.locked && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.2) s0.locked = true;
-    if (s0.locked) {
-      // a little resistance at the first/last photo
-      const atEdge = (dx > 0 && viewIdx === 0) || (dx < 0 && viewIdx === flat.length - 1);
-      setDragX(atEdge ? dx / 4 : dx);
+    if (!s0.locked && Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+      s0.locked = true;
+      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     }
+    if (!s0.locked) return;
+    const dt = e.timeStamp - s0.lastT;
+    if (dt > 0) s0.v = (e.clientX - s0.lastX) / dt; // px per ms, recent
+    s0.lastX = e.clientX; s0.lastT = e.timeStamp;
+    const atEdge = (dx > 0 && viewIdx === 0) || (dx < 0 && viewIdx === flat.length - 1);
+    setOffset(atEdge ? dx / 3 : dx); // a little resistance at the ends
   };
   const swipeEnd = (e: React.PointerEvent) => {
     const s0 = swipe.current;
     swipe.current = null;
-    if (!s0 || s0.id !== e.pointerId) return;
+    if (!s0 || s0.id !== e.pointerId || !s0.locked) return;
     const dx = e.clientX - s0.x;
-    setDragX(0);
-    if (s0.locked && Math.abs(dx) > 50) step(dx < 0 ? 1 : -1);
+    const width = strip.current?.clientWidth ?? 1;
+    const flick = Math.abs(s0.v) > 0.5;
+    const far = Math.abs(dx) > width * 0.25;
+    if ((flick || far) && (flick ? Math.sign(s0.v) === Math.sign(dx) : true)) step(dx < 0 ? 1 : -1);
+    else step(0);
   };
 
   const center = getCityForDate(dates[0]);
@@ -249,21 +281,29 @@ export default function MemoriesPanel({ tripId, onClose }: { tripId: string; onC
               </div>
             </div>
             <div
-              className="relative flex min-h-0 flex-1 touch-pan-y select-none items-center justify-center overflow-hidden"
+              ref={strip}
+              className="relative min-h-0 flex-1 touch-pan-y select-none overflow-hidden"
               onClick={(e) => { if (e.target === e.currentTarget) setOpen(null); }}
               onPointerDown={swipeDown}
               onPointerMove={swipeMove}
               onPointerUp={swipeEnd}
-              onPointerCancel={() => { swipe.current = null; setDragX(0); }}
+              onPointerCancel={() => { swipe.current = null; setOffset(0); }}
             >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={viewing.url}
-                alt=""
-                draggable={false}
-                className="max-h-full max-w-full object-contain"
-                style={{ transform: `translateX(${dragX}px)`, transition: dragX === 0 ? 'transform 0.2s ease' : 'none' }}
-              />
+              {[-1, 0, 1].map((rel) => {
+                const p = flat[viewIdx + rel];
+                if (!p) return null;
+                return (
+                  <div
+                    key={p.id}
+                    className="absolute inset-0 flex items-center justify-center"
+                    style={{ transform: `translateX(calc(${rel * 100}% + ${rel * GAP + offset}px))`, transition: sliding ? `transform ${SLIDE_MS}ms ease-out` : 'none' }}
+                    onClick={(e) => { if (e.target === e.currentTarget) setOpen(null); }}
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={p.url} alt="" draggable={false} className="max-h-full max-w-full object-contain" />
+                  </div>
+                );
+              })}
               {viewIdx > 0 && <button onClick={() => step(-1)} aria-label="Previous photo" className="absolute left-2 rounded-full bg-black/40 p-2 text-white hover:bg-black/60"><ChevronLeft size={20} /></button>}
               {viewIdx < flat.length - 1 && <button onClick={() => step(1)} aria-label="Next photo" className="absolute right-2 rounded-full bg-black/40 p-2 text-white hover:bg-black/60"><ChevronRight size={20} /></button>}
             </div>
