@@ -20,6 +20,7 @@ import { cityKey } from '@/lib/trip';
 import { useTrip } from './TripProvider';
 import { canSeeAttraction } from '@/lib/visibility';
 import type { TripPerson } from '@/app/trips/actions';
+import type { HomeWeather } from '@/app/trips/extras';
 import { DayWeather, HourlyWeather, weatherCodeInfo, weatherKindLabel } from '@/lib/weather';
 import { getDayHourly } from '@/app/trips/extras';
 import { getWordOfDay } from '@/lib/wordOfDay';
@@ -75,10 +76,44 @@ function hourlyKindShort(kind: DayWeather['kind']): string {
   return kind === 'forecast' ? 'Forecast' : kind === 'observed' ? 'Recorded' : 'Historical';
 }
 
+// Your start or end city on the first/last day. When there's a forecast for it,
+// tapping the chip shows or hides that city's weather.
+function HomeChip({ name, weather, label, arriving = false }: { name: string; weather: DayWeather | null; label: string; arriving?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const info = weather ? weatherCodeInfo(weather.code) : null;
+  return (
+    <div className="mt-1 flex flex-col items-center gap-0.5">
+      <button
+        type="button"
+        disabled={!weather}
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={weather ? open : undefined}
+        title={weather ? `${label}. ${open ? 'Hide' : 'Show'} the weather there` : label}
+        className={[
+          'inline-flex items-center gap-1 rounded-full border border-dashed border-gray-300 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-gray-500 dark:border-gray-600 dark:text-gray-400',
+          weather ? 'cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-800' : 'cursor-default',
+        ].join(' ')}
+      >
+        <Plane size={9} className={['shrink-0', arriving ? 'rotate-90' : ''].join(' ')} />
+        {name}
+        {weather && <span aria-hidden className="text-[10px] leading-none">{open ? '▴' : '☁'}</span>}
+      </button>
+      {weather && open && info && (
+        <div className="flex items-center justify-center gap-1 text-[10px] text-gray-500 dark:text-gray-400" title={`${info.label} — ${name} (${weatherKindLabel(weather.kind)})`}>
+          <span>{info.icon}</span>
+          <span className="font-medium">{weather.high}°</span>
+          <span className="text-gray-300 dark:text-gray-600">/{weather.low}°</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function DayHeader({
-  date, note, onNoteChange, onNoteCommit, weather, hotels, onHotelClick, onOpenMap, onOpenHourly, hourlyActive, hourlyLoading, dimmed, readOnly, isToday, prevDate,
+  date, homeWeather, note, onNoteChange, onNoteCommit, weather, hotels, onHotelClick, onOpenMap, onOpenHourly, hourlyActive, hourlyLoading, dimmed, readOnly, isToday, prevDate,
 }: {
   date: string;
+  homeWeather?: HomeWeather;
   // The day before this one on screen (undefined for the first visible day).
   prevDate?: string;
   note: string;
@@ -149,15 +184,7 @@ function DayHeader({
             beneath it — rather than a row of badges followed by a separate
             stack of weather lines, so on a multi-city day it's
             immediately clear which reading goes with which place. */}
-        {fromCity && (
-          <div
-            className="mt-0.5 inline-flex items-center gap-1 rounded-full border border-dashed border-gray-300 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-gray-500 dark:border-gray-600 dark:text-gray-400"
-            title={`You travel from ${fromCity}`}
-          >
-            <Plane size={9} className="shrink-0" />
-            {fromCity}
-          </div>
-        )}
+        {fromCity && <HomeChip name={fromCity} weather={homeWeather?.start ?? null} label={`You travel from ${fromCity}`} />}
         <div className="flex items-start justify-center gap-2 mt-0.5 flex-wrap">
           {cities.map((city) => {
             const colors = cityColor(city);
@@ -198,15 +225,7 @@ function DayHeader({
             );
           })}
         </div>
-        {toCity && (
-          <div
-            className="mt-1 inline-flex items-center gap-1 rounded-full border border-dashed border-gray-300 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-gray-500 dark:border-gray-600 dark:text-gray-400"
-            title={`You travel home to ${toCity}`}
-          >
-            <Plane size={9} className="shrink-0 rotate-90" />
-            {toCity}
-          </div>
-        )}
+        {toCity && <HomeChip name={toCity} weather={homeWeather?.end ?? null} label={`You travel home to ${toCity}`} arriving />}
         {shownWeather && shownWeather.length > 0 && (
           <div ref={chooserRef} className="relative mt-1 inline-block">
             <button
@@ -344,6 +363,7 @@ const TIME_LABELS_HOURLY_PX = 112;
 export default function CalendarBoard({
   initialAttractions,
   weather,
+  homeWeather,
   travelSegments,
   initialDayNotes,
   initialHotels,
@@ -358,6 +378,7 @@ export default function CalendarBoard({
   placesEnabled: boolean;
   initialAttractions: Attraction[];
   weather: Record<string, DayWeather[]>;
+  homeWeather: HomeWeather;
   travelSegments: Record<string, TravelSegment>;
   initialDayNotes: Record<string, string>;
   initialHotels: Hotel[];
@@ -1073,6 +1094,7 @@ export default function CalendarBoard({
                   prevDate={TRIP_DATES[currentPage * daysPerPage + i - 1]}
                   note={dayNotes[date] ?? ''}
                   weather={weather[date]}
+                  homeWeather={homeWeather}
                   hotels={hotels}
                   onHotelClick={(hotel) => setHotelModalState({ mode: 'edit', hotel })}
                   onOpenMap={() => setMapDate(date)}

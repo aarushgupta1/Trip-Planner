@@ -3,11 +3,18 @@
 import { getAttractions } from '@/app/actions';
 import { getTrip } from '@/app/trips/actions';
 import { getTravelSegments, TravelSegment } from '@/lib/travel';
-import { getCitiesForDate } from '@/lib/trip';
+import { getCitiesForDate, type TripCity, type TripPlace } from '@/lib/trip';
 import { DayWeather, HourlyWeather, getHourlyWeather, getWeatherForDates } from '@/lib/weather';
+
+// Weather for your own start city on the first day and your end city on the last.
+export interface HomeWeather {
+  start: DayWeather | null;
+  end: DayWeather | null;
+}
 
 export interface TripExtras {
   weather: Record<string, DayWeather[]>;
+  homeWeather: HomeWeather;
   travelSegments: Record<string, TravelSegment>;
 }
 
@@ -16,14 +23,31 @@ export interface TripExtras {
 // the calendar is already on screen, instead of holding up the page itself.
 export async function getTripExtras(tripId: string): Promise<TripExtras> {
   const trip = await getTrip(tripId); // null if it isn't yours — RLS
-  if (!trip) return { weather: {}, travelSegments: {} };
-  const [weather, travelSegments] = await Promise.all([
+  if (!trip) return { weather: {}, homeWeather: { start: null, end: null }, travelSegments: {} };
+  const [weather, homeWeather, travelSegments] = await Promise.all([
     getWeatherForDates(trip).catch(() => ({})),
+    getHomeWeather(trip),
     getAttractions(tripId)
       .then((attractions) => getTravelSegments(attractions))
       .catch(() => ({})),
   ]);
-  return { weather, travelSegments };
+  return { weather, homeWeather, travelSegments };
+}
+
+// One day's weather for one place, reusing the trip weather lookup with a
+// one-day, one-city "trip". Days too far out for a forecast give nothing.
+async function weatherAt(place: TripPlace, date: string): Promise<DayWeather | null> {
+  const city: TripCity = { id: 'home', name: place.name, country: place.country, country_code: place.country_code, lat: place.lat, lng: place.lng, timezone: place.timezone, start_date: date, end_date: date, position: 0 };
+  const result = await getWeatherForDates({ start_date: date, end_date: date, cities: [city] }).catch(() => ({}) as Record<string, DayWeather[]>);
+  const w = result[date]?.[0] ?? null;
+  return w && w.kind !== 'typical' ? w : null;
+}
+
+async function getHomeWeather(trip: NonNullable<Awaited<ReturnType<typeof getTrip>>>): Promise<HomeWeather> {
+  const o = trip.my_origin;
+  if (!o) return { start: null, end: null };
+  const [start, end] = await Promise.all([weatherAt(o, trip.start_date), weatherAt(o.end ?? o, trip.end_date)]);
+  return { start, end };
 }
 
 // Hour-by-hour weather for one day, for each city the trip is in that day.

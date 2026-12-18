@@ -22,7 +22,7 @@ export default function CalendarBoardClient(props: {
 }) {
   const { trip, ...rest } = props;
   // Weather and travel times arrive a moment after the calendar itself.
-  const [extras, setExtras] = useState<TripExtras>({ weather: {}, travelSegments: {} });
+  const [extras, setExtras] = useState<TripExtras>({ weather: {}, homeWeather: { start: null, end: null }, travelSegments: {} });
   useEffect(() => {
     let live = true;
     getTripExtras(trip.id)
@@ -37,7 +37,7 @@ export default function CalendarBoardClient(props: {
 
   return (
     <TripProvider trip={trip}>
-      <CalendarBoard {...rest} weather={extras.weather} travelSegments={extras.travelSegments} />
+      <CalendarBoard {...rest} weather={extras.weather} homeWeather={extras.homeWeather} travelSegments={extras.travelSegments} />
     </TripProvider>
   );
 }
