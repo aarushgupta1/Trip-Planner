@@ -878,7 +878,19 @@ export default function CalendarBoard({
           </div>
 
           <div className="flex-1 flex flex-col overflow-hidden min-w-0">
-            <div className="fixed bottom-4 left-4 z-40"><SyncStatus sync={sync} isOnline={isOnline} /></div>
+            {/* Pinned to the bottom-left of the screen so it never depends on
+                how long the lodging list or the calendar is. */}
+            <div className="fixed bottom-4 left-4 z-40 flex items-center gap-2">
+              <button
+                onClick={() => { setShowMemories((v) => !v); setShowPacking(false); setShowGuide(false); setSidebarOpen(false); }}
+                className="flex items-center gap-1.5 rounded-full border border-gray-200 bg-white px-3.5 py-2 text-xs font-semibold text-gray-700 shadow-md transition-colors hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200"
+                title="Trip photos"
+              >
+                <Camera size={14} className="text-blue-600" />
+                Memories
+              </button>
+              <SyncStatus sync={sync} isOnline={isOnline} />
+            </div>
             {!isOnline && (
               <div className="flex items-center justify-center gap-2 bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200 dark:border-amber-800 px-3 py-1.5 text-amber-800 dark:text-amber-300 text-xs shrink-0">
                 <WifiOff size={13} className="shrink-0" />
@@ -949,14 +961,6 @@ export default function CalendarBoard({
               >
                 <Luggage size={13} />
                 <span className="hidden sm:inline">Packing list</span>
-              </button>
-              <button
-                onClick={() => { setShowMemories((v) => !v); setShowPacking(false); setShowGuide(false); setSidebarOpen(false); }}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 text-xs font-semibold transition-colors"
-                title="Trip photos"
-              >
-                <Camera size={13} />
-                <span className="hidden sm:inline">Memories</span>
               </button>
 
               {/* Navigation — centered */}

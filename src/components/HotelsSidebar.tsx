@@ -57,7 +57,7 @@ export default function HotelsSidebar({
         )}
       </div>
 
-      <div className="flex-1 p-3 flex flex-col gap-2 overflow-y-auto">
+      <div className="flex-1 p-3 pb-20 flex flex-col gap-2 overflow-y-auto">
         {hotels.length === 0 ? (
           <div className="flex flex-col items-center justify-center flex-1 text-center text-gray-300 dark:text-gray-700 py-10 gap-2">
             <BedDouble size={28} strokeWidth={1.5} />
