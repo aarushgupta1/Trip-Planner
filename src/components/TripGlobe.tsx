@@ -75,7 +75,7 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
   const [hover, setHover] = useState<string | null>(null);
   const hoverRef = useRef<string | null>(null);
   const tripsRef = useRef(trips);
-  const view = useRef({ rot: [-10, -25] as [number, number], scale: 1, target: null as [number, number] | null, spinning: true, dragging: false, scaleTarget: null as number | null, beforeReplay: 1 });
+  const view = useRef({ rot: [-10, -25] as [number, number], scale: 1, target: null as [number, number] | null, spinning: true, dragging: false, scaleTarget: null as number | null, beforeReplay: 1, lastDragAt: -Infinity });
   const projRef = useRef<GeoProjection | null>(null);
   const sizeRef = useRef(0);
   const replay = useRef<Replay | null>(null);
@@ -332,6 +332,7 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
         const k = 0.35 / view.current.scale;
         const dx = p[0] - last[0]; const dy = p[1] - last[1];
         moved += Math.abs(dx) + Math.abs(dy);
+        view.current.lastDragAt = e.timeStamp;
         if (moved > 6) endReplay(true);
         view.current.rot = [view.current.rot[0] + dx * k, Math.max(-80, Math.min(80, view.current.rot[1] - dy * k))];
         last = p;
@@ -342,6 +343,7 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
       }
     };
     const release = (e: PointerEvent, click: boolean) => {
+      if (moved > 5) view.current.lastDragAt = e.timeStamp;
       pointers.delete(e.pointerId);
       if (pointers.size < 2) pinch = null;
       if (pointers.size === 1) {
@@ -404,7 +406,12 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
               <div className="flex items-center gap-1">
               <button
                 type="button"
-                onMouseEnter={() => { setHoverBoth(t.id); focus(t); }}
+                onMouseEnter={(e) => {
+                  // Passing over the list while (or just after) spinning the globe by hand
+                  // must not yank it away from where the cursor put it.
+                  if (view.current.dragging || e.timeStamp - view.current.lastDragAt < 1500) return;
+                  setHoverBoth(t.id); focus(t);
+                }}
                 onMouseLeave={() => { if (replay.current) return; setHoverBoth(null); view.current.spinning = !reduceMotion.current; }}
                 onFocus={() => { setHoverBoth(t.id); focus(t); }}
                 onBlur={() => setHoverBoth(null)}
