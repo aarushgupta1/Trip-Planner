@@ -880,15 +880,20 @@ export default function CalendarBoard({
           <div className="flex-1 flex flex-col overflow-hidden min-w-0">
             {/* Pinned to the bottom-left of the screen so it never depends on
                 how long the lodging list or the calendar is. */}
-            <div className="fixed bottom-4 left-4 z-40 flex items-center gap-2">
-              <button
-                onClick={() => { setShowMemories((v) => !v); setShowPacking(false); setShowGuide(false); setSidebarOpen(false); }}
-                className="flex items-center gap-1.5 rounded-full border border-gray-200 bg-white px-3.5 py-2 text-xs font-semibold text-gray-700 shadow-md transition-colors hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200"
-                title="Trip photos"
-              >
-                <Camera size={14} className="text-blue-600" />
-                Memories
-              </button>
+            <div className="fixed bottom-9 left-5 z-40 flex items-center gap-3">
+              {/* A thought bubble, with the little trail of bubbles heading for the corner. */}
+              <div className="memory-bubble relative">
+                <button
+                  onClick={() => { setShowMemories((v) => !v); setShowPacking(false); setShowGuide(false); setSidebarOpen(false); }}
+                  className="memory-bubble-body flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-blue-900 transition-transform hover:scale-105 active:scale-95"
+                  title="Trip photos"
+                >
+                  <Camera size={16} className="text-blue-600" />
+                  Memories
+                </button>
+                <span className="memory-dot" style={{ width: 11, height: 11, left: 14, bottom: -13 }} aria-hidden />
+                <span className="memory-dot" style={{ width: 6, height: 6, left: 5, bottom: -23 }} aria-hidden />
+              </div>
               <SyncStatus sync={sync} isOnline={isOnline} />
             </div>
             {!isOnline && (

@@ -320,3 +320,28 @@ textarea {
   .greet-name { clip-path: none; }
   .greet-line, .greet-plane { display: none; }
 }
+
+/* ---- Memories button: a thought bubble ------------------------------- */
+.memory-bubble {
+  animation: bubble-float 5s ease-in-out infinite;
+}
+.memory-bubble-body {
+  border-radius: 9999px;
+  border: 1.5px solid #bcd0fb;
+  background: linear-gradient(135deg, #ffffff 0%, #e8f0ff 100%);
+  box-shadow: 0 6px 18px rgb(31 79 216 / 0.22);
+}
+.memory-dot {
+  position: absolute;
+  border-radius: 9999px;
+  border: 1.5px solid #bcd0fb;
+  background: #f1f6ff;
+  box-shadow: 0 2px 6px rgb(31 79 216 / 0.18);
+}
+@keyframes bubble-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .memory-bubble { animation: none; }
+}

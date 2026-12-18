@@ -19,7 +19,7 @@ const MemoryMap = dynamic(() => import('./MemoryMap'), { ssr: false });
 // The trip's shared photo album, with every photo that has a location pinned
 // on a map. Photos added offline wait on this device and upload later.
 export default function MemoriesPanel({ tripId, onClose }: { tripId: string; onClose: () => void }) {
-  const { dates, getCityForDate } = useTrip();
+  const { dates, getCityForDate, getCitiesForDate } = useTrip();
   const isOnline = useOnlineStatus();
   const [photos, setPhotos] = useState<Photo[] | null>(null);
   const [pending, setPending] = useState<Photo[]>([]);
@@ -259,14 +259,17 @@ export default function MemoriesPanel({ tripId, onClose }: { tripId: string; onC
 
   // A photo with no GPS can be pinned to the city you were in on the day it
   // was taken (only your own photos, and only for days within the trip).
-  const guessFor = (p: Photo) => {
-    if (p.lat != null || !p.mine || p.pending) return null;
+  // A day can belong to more than one city (a travel day or day trip); then
+  // there's no single right answer, so the person picks.
+  const candidatesFor = (p: Photo) => {
+    if (p.lat != null || !p.mine || p.pending) return [];
     const day = photoDay(p.takenAt);
-    if (!day || !dates.includes(day)) return null;
-    const c = getCityForDate(day);
-    return { id: p.id, lat: c.lat, lng: c.lng, name: c.name };
+    if (!day || !dates.includes(day)) return [];
+    return getCitiesForDate(day).map((c) => ({ id: p.id, lat: c.lat, lng: c.lng, name: c.name }));
   };
-  const guesses = all.map(guessFor).filter((g): g is NonNullable<ReturnType<typeof guessFor>> => g !== null);
+  // Only unambiguous photos are pinned in bulk.
+  const guesses = all.map(candidatesFor).filter((c) => c.length === 1).map((c) => c[0]);
+  const needChoice = all.map(candidatesFor).filter((c) => c.length > 1).length;
   const [placing, setPlacing] = useState(false);
   const placeByDate = async (items: { id: string; lat: number; lng: number }[]) => {
     if (!isOnline) { setError('Placing photos needs a connection.'); return; }
@@ -325,14 +328,19 @@ export default function MemoriesPanel({ tripId, onClose }: { tripId: string; onC
             {busy ?? (isOnline ? 'Photos with a location appear on the map.' : "You're offline — photos upload when you're back online.")}
           </p>
         </div>
-        {guesses.length > 0 && (
+        {(guesses.length > 0 || needChoice > 0) && (
           <div className="mx-4 mb-3 flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs dark:border-amber-800 dark:bg-amber-950/40">
             <p className="text-amber-900 dark:text-amber-200">
-              {guesses.length} of your {guesses.length === 1 ? 'photo has' : 'photos have'} no location. Pin {guesses.length === 1 ? 'it' : 'them'} roughly, using the city you were in that day?
+              {guesses.length > 0
+                ? `${guesses.length} of your ${guesses.length === 1 ? 'photo has' : 'photos have'} no location. Pin ${guesses.length === 1 ? 'it' : 'them'} roughly, using the city you were in that day?`
+                : `${needChoice} of your ${needChoice === 1 ? 'photo has' : 'photos have'} no location.`}
+              {needChoice > 0 && ` ${needChoice === 1 ? 'One was' : `${needChoice} were`} taken on a day with more than one city, so open ${needChoice === 1 ? 'it' : 'them'} to choose.`}
             </p>
-            <button type="button" disabled={placing} onClick={() => void placeByDate(guesses)} className="shrink-0 rounded-lg bg-amber-500 px-3 py-1.5 font-semibold text-white hover:bg-amber-600 disabled:opacity-50">
-              {placing ? 'Placing…' : 'Pin them'}
-            </button>
+            {guesses.length > 0 && (
+              <button type="button" disabled={placing} onClick={() => void placeByDate(guesses)} className="shrink-0 rounded-lg bg-amber-500 px-3 py-1.5 font-semibold text-white hover:bg-amber-600 disabled:opacity-50">
+                {placing ? 'Placing…' : 'Pin them'}
+              </button>
+            )}
           </div>
         )}
         {all.length > 0 && (
@@ -448,13 +456,15 @@ export default function MemoriesPanel({ tripId, onClose }: { tripId: string; onC
               {viewIdx < flat.length - 1 && <button onClick={() => step(1)} aria-label="Next photo" className="absolute right-2 rounded-full bg-black/40 p-2 text-white hover:bg-black/60"><ChevronRight size={20} /></button>}
             </div>
             {(() => {
-              const g = guessFor(viewing);
-              return g ? (
-                <div className="flex items-center justify-center gap-3 px-4 pb-2 text-xs text-white/80">
-                  <span>No location</span>
-                  <button onClick={() => void placeByDate([g])} disabled={placing} className="rounded-full bg-white/15 px-3 py-1 font-semibold text-white hover:bg-white/25 disabled:opacity-50">
-                    {placing ? 'Placing…' : `Pin near ${g.name}`}
-                  </button>
+              const options = candidatesFor(viewing);
+              return options.length > 0 ? (
+                <div className="flex flex-wrap items-center justify-center gap-2 px-4 pb-2 text-xs text-white/80">
+                  <span>No location{options.length > 1 ? ' · which city?' : ''}</span>
+                  {options.map((g) => (
+                    <button key={g.name} onClick={() => void placeByDate([g])} disabled={placing} className="rounded-full bg-white/15 px-3 py-1 font-semibold text-white hover:bg-white/25 disabled:opacity-50">
+                      {placing ? 'Placing…' : `Pin near ${g.name}`}
+                    </button>
+                  ))}
                 </div>
               ) : viewing.approx ? (
                 <p className="px-4 pb-1 text-center text-[11px] text-amber-300">Approximate: pinned by the day it was taken</p>
