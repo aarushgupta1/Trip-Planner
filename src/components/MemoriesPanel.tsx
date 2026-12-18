@@ -152,7 +152,7 @@ export default function MemoriesPanel({ tripId, onClose }: { tripId: string; onC
 
       <div className="relative min-h-0 flex-1">
       <div className="h-full overflow-y-auto">
-        <div className="h-60 border-b border-gray-100 bg-gray-100 dark:border-gray-800">
+        <div className="relative isolate z-0 h-60 border-b border-gray-100 bg-gray-100 dark:border-gray-800">
           <MemoryMap photos={located} fallbackCenter={center} focus={focus} onOpen={(p) => setOpen(p.id)} />
         </div>
 
@@ -206,7 +206,7 @@ export default function MemoriesPanel({ tripId, onClose }: { tripId: string; onC
       </div>
 
         {viewing && (
-          <div className="absolute inset-0 z-10 flex flex-col bg-black/95" role="dialog" aria-label="Photo">
+          <div className="absolute inset-0 z-20 flex flex-col bg-black/95" role="dialog" aria-label="Photo">
             <div className="flex items-center justify-between px-3 py-2 text-white">
               <span className="text-xs text-white/70">
                 {viewIdx + 1} / {flat.length}
