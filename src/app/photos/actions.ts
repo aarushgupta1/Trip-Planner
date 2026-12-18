@@ -73,3 +73,33 @@ export async function deletePhoto(id: string): Promise<{ ok: true } | { error: s
   if (error) return { error: error.message };
   return { ok: true };
 }
+
+// ---- public album link ----
+
+export async function getAlbumLink(tripId: string): Promise<{ token: string | null; isOwner: boolean }> {
+  if (!isSupabaseConfigured()) return { token: null, isOwner: false };
+  const supabase = await createSupabaseServer();
+  const [{ data: link }, { data: owner }] = await Promise.all([
+    supabase.from('trip_album_links').select('token').eq('trip_id', tripId).maybeSingle(),
+    supabase.rpc('is_trip_owner', { p_trip: tripId }),
+  ]);
+  return { token: (link?.token as string | undefined) ?? null, isOwner: owner === true };
+}
+
+export async function createAlbumLink(tripId: string): Promise<{ token: string } | { error: string }> {
+  const supabase = await createSupabaseServer();
+  const existing = await getAlbumLink(tripId);
+  if (existing.token) return { token: existing.token };
+  const { randomBytes } = await import('node:crypto');
+  const token = randomBytes(18).toString('base64url');
+  const { error } = await supabase.from('trip_album_links').insert({ trip_id: tripId, token });
+  if (error) return { error: 'Only the trip owner can make a link.' };
+  return { token };
+}
+
+export async function revokeAlbumLink(tripId: string): Promise<{ ok: true } | { error: string }> {
+  const supabase = await createSupabaseServer();
+  const { error } = await supabase.from('trip_album_links').delete().eq('trip_id', tripId);
+  if (error) return { error: error.message };
+  return { ok: true };
+}

@@ -2,7 +2,7 @@ import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 
 // Paths reachable without being signed in.
-const PUBLIC_PATHS = ['/login', '/signup', '/forgot-password', '/auth'];
+const PUBLIC_PATHS = ['/login', '/signup', '/forgot-password', '/auth', '/album'];
 
 function isPublicPath(pathname: string): boolean {
   return PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(p + '/'));

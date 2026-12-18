@@ -867,3 +867,38 @@ create policy "memories_remove" on storage.objects for delete to authenticated
   using (bucket_id = 'memories' and exists (
     select 1 from trip_photos p where (p.path = name or p.thumb_path = name) and p.created_by = auth.uid()
   ));
+
+-- Public link to a trip's photo album. Whoever has the link can view the
+-- photos (read-only, no locations) without an account; the owner can turn it
+-- off at any time, which kills the link.
+create table if not exists trip_album_links (
+  trip_id    uuid primary key references trips(id) on delete cascade,
+  token      text not null unique,
+  created_by uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  created_at timestamptz default now()
+);
+alter table trip_album_links enable row level security;
+drop policy if exists "see_album_link" on trip_album_links;
+drop policy if exists "make_album_link" on trip_album_links;
+drop policy if exists "remove_album_link" on trip_album_links;
+create policy "see_album_link" on trip_album_links for select to authenticated using (public.is_trip_member(trip_id));
+create policy "make_album_link" on trip_album_links for insert to authenticated
+  with check (public.is_trip_owner(trip_id) and created_by = auth.uid());
+create policy "remove_album_link" on trip_album_links for delete to authenticated using (public.is_trip_owner(trip_id));
+
+-- What the public album page reads. Takes the secret token; returns the trip
+-- name and each photo's file names and date (never positions or who added them).
+create or replace function public.get_shared_album(p_token text)
+returns table (trip_name text, path text, thumb_path text, taken_at timestamptz)
+language sql stable security definer
+set search_path = public
+as $$
+  select t.name, p.path, p.thumb_path, p.taken_at
+    from trip_album_links l
+    join trips t on t.id = l.trip_id
+    left join trip_photos p on p.trip_id = l.trip_id
+   where l.token = p_token
+   order by p.taken_at nulls last, p.created_at;
+$$;
+revoke all on function public.get_shared_album(text) from public;
+grant execute on function public.get_shared_album(text) to anon, authenticated;

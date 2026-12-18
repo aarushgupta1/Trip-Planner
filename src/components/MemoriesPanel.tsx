@@ -2,9 +2,9 @@
 
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Camera, ChevronLeft, ChevronRight, ImagePlus, MapPin, Trash2, X } from 'lucide-react';
+import { Camera, ChevronLeft, ChevronRight, Download, ImagePlus, Link2, MapPin, Share2, Trash2, X } from 'lucide-react';
 import { getSupabaseClient } from '@/lib/supabase';
-import { getPhotos, deletePhoto } from '@/app/photos/actions';
+import { getPhotos, deletePhoto, getAlbumLink, createAlbumLink, revokeAlbumLink } from '@/app/photos/actions';
 import { addPhotoOffline, getEngine } from '@/lib/offline/client';
 import { getOfflineStore } from '@/lib/offline/store';
 import { readSnapshot, writeSnapshot } from '@/lib/offline/snapshot';
@@ -28,6 +28,10 @@ export default function MemoriesPanel({ tripId, onClose }: { tripId: string; onC
   const [open, setOpen] = useState<string | null>(null); // photo id in the viewer
   const [focus, setFocus] = useState<Photo | null>(null);
   const objectUrls = useRef<string[]>([]);
+  const [canShareFiles] = useState(() => typeof navigator !== 'undefined' && typeof navigator.canShare === 'function' && typeof navigator.share === 'function');
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [link, setLink] = useState<{ token: string | null; isOwner: boolean } | null>(null);
+  const [copied, setCopied] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
   // Photos still waiting on this device, shown straight away.
@@ -127,6 +131,60 @@ export default function MemoriesPanel({ tripId, onClose }: { tripId: string; onC
   const [sliding, setSliding] = useState(false);
   const slideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (slideTimer.current) clearTimeout(slideTimer.current); }, []);
+
+  // Send a single photo: the phone's share menu (Messages, AirDrop, …) when
+  // available, otherwise save it to the device.
+  const photoFile = async (p: Photo) => {
+    const blob = await (await fetch(p.url)).blob();
+    return new File([blob], `photo-${p.id.slice(0, 8)}.jpg`, { type: 'image/jpeg' });
+  };
+  const download = async (p: Photo) => {
+    try {
+      const file = await photoFile(p);
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(file);
+      a.download = file.name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    } catch {
+      window.open(p.url, '_blank');
+    }
+  };
+  const share = async (p: Photo) => {
+    try {
+      const file = await photoFile(p);
+      if (navigator.canShare({ files: [file] })) await navigator.share({ files: [file] });
+      else await download(p);
+    } catch (e) {
+      if (!(e instanceof DOMException && e.name === 'AbortError')) setError("Couldn't share that photo.");
+    }
+  };
+
+  const toggleLink = async () => {
+    const next = !linkOpen;
+    setLinkOpen(next);
+    if (next && !link) setLink(await getAlbumLink(tripId).catch(() => ({ token: null, isOwner: false })));
+  };
+  const albumUrl = link?.token ? `${window.location.origin}/album/${link.token}` : '';
+  const makeLink = async () => {
+    const r = await createAlbumLink(tripId);
+    if ('error' in r) setError(r.error);
+    else setLink((l) => ({ token: r.token, isOwner: l?.isOwner ?? true }));
+  };
+  const turnOffLink = async () => {
+    const r = await revokeAlbumLink(tripId);
+    if ('error' in r) setError(r.error);
+    else setLink((l) => ({ token: null, isOwner: l?.isOwner ?? true }));
+  };
+  const copyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(albumUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setError('Couldn\'t copy — select the link and copy it.');
+    }
+  };
 
   const step = (d: number) => {
     const next = flat[viewIdx + d];
@@ -231,6 +289,38 @@ export default function MemoriesPanel({ tripId, onClose }: { tripId: string; onC
             {busy ?? (isOnline ? 'Photos with a location appear on the map.' : "You're offline — photos upload when you're back online.")}
           </p>
         </div>
+        {all.length > 0 && (
+          <div className="px-4 pb-3">
+            <button type="button" onClick={() => void toggleLink()} className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700 hover:underline dark:text-blue-400">
+              <Link2 size={13} /> Share the album
+            </button>
+            {linkOpen && (
+              <div className="mt-2 rounded-xl border border-gray-200 bg-gray-50 p-3 text-xs dark:border-gray-700 dark:bg-gray-800">
+                {link === null ? (
+                  <p className="text-gray-400">Loading…</p>
+                ) : link.token ? (
+                  <>
+                    <p className="mb-2 text-gray-500 dark:text-gray-400">Anyone with this link can view the photos (not their locations), without an account.</p>
+                    <div className="flex gap-2">
+                      <input readOnly value={albumUrl} onFocus={(e) => e.currentTarget.select()} aria-label="Album link" className="min-w-0 flex-1 rounded-lg border border-gray-200 bg-white px-2 py-1.5 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100" />
+                      <button type="button" onClick={() => void copyLink()} className="rounded-lg bg-blue-600 px-3 font-semibold text-white hover:bg-blue-700">{copied ? 'Copied' : 'Copy'}</button>
+                    </div>
+                    {link.isOwner && (
+                      <button type="button" onClick={() => void turnOffLink()} className="mt-2 font-medium text-red-600 hover:underline dark:text-red-400">Turn off this link</button>
+                    )}
+                  </>
+                ) : link.isOwner ? (
+                  <>
+                    <p className="mb-2 text-gray-500 dark:text-gray-400">Make a link that lets anyone view this trip&apos;s photos (not their locations), without an account. You can turn it off any time.</p>
+                    <button type="button" onClick={() => void makeLink()} className="rounded-lg bg-blue-600 px-3 py-1.5 font-semibold text-white hover:bg-blue-700">Create link</button>
+                  </>
+                ) : (
+                  <p className="text-gray-500 dark:text-gray-400">There&apos;s no link yet. Only the trip owner can make one.</p>
+                )}
+              </div>
+            )}
+          </div>
+        )}
         {error && <p className="px-4 pb-2 text-xs font-medium text-red-600 dark:text-red-400">{error}</p>}
 
         <div className="px-4 pb-6">
@@ -274,6 +364,10 @@ export default function MemoriesPanel({ tripId, onClose }: { tripId: string; onC
                 {viewing.lat != null && <span className="ml-2 inline-flex items-center gap-1"><MapPin size={11} /> on the map</span>}
               </span>
               <div className="flex items-center gap-1">
+                {canShareFiles && (
+                  <button onClick={() => void share(viewing)} aria-label="Share photo" className="rounded-lg p-1.5 hover:bg-white/10"><Share2 size={16} /></button>
+                )}
+                <button onClick={() => void download(viewing)} aria-label="Save photo" className="rounded-lg p-1.5 hover:bg-white/10"><Download size={16} /></button>
                 {viewing.mine && !viewing.pending && (
                   <button onClick={() => void remove(viewing)} aria-label="Remove photo" className="rounded-lg p-1.5 hover:bg-white/10"><Trash2 size={16} /></button>
                 )}
