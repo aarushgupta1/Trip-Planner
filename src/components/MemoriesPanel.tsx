@@ -123,6 +123,18 @@ export default function MemoriesPanel({ tripId, onClose }: { tripId: string; onC
     if (next) setOpen(next.id);
   };
 
+  // Esc closes the photo (and arrow keys move between photos).
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { e.stopPropagation(); setOpen(null); }
+      else if (e.key === 'ArrowLeft') step(-1);
+      else if (e.key === 'ArrowRight') step(1);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  });
+
   const center = getCityForDate(dates[0]);
 
   return (
@@ -138,7 +150,8 @@ export default function MemoriesPanel({ tripId, onClose }: { tripId: string; onC
         </button>
       </div>
 
-      <div className="relative min-h-0 flex-1 overflow-y-auto">
+      <div className="relative min-h-0 flex-1">
+      <div className="h-full overflow-y-auto">
         <div className="h-60 border-b border-gray-100 bg-gray-100 dark:border-gray-800">
           <MemoryMap photos={located} fallbackCenter={center} focus={focus} onOpen={(p) => setOpen(p.id)} />
         </div>
@@ -190,8 +203,10 @@ export default function MemoriesPanel({ tripId, onClose }: { tripId: string; onC
           )}
         </div>
 
+      </div>
+
         {viewing && (
-          <div className="absolute inset-0 z-10 flex flex-col bg-black/95">
+          <div className="absolute inset-0 z-10 flex flex-col bg-black/95" role="dialog" aria-label="Photo">
             <div className="flex items-center justify-between px-3 py-2 text-white">
               <span className="text-xs text-white/70">
                 {viewIdx + 1} / {flat.length}
@@ -201,10 +216,10 @@ export default function MemoriesPanel({ tripId, onClose }: { tripId: string; onC
                 {viewing.mine && !viewing.pending && (
                   <button onClick={() => void remove(viewing)} aria-label="Remove photo" className="rounded-lg p-1.5 hover:bg-white/10"><Trash2 size={16} /></button>
                 )}
-                <button onClick={() => setOpen(null)} aria-label="Close photo" className="rounded-lg p-1.5 hover:bg-white/10"><X size={18} /></button>
+                <button onClick={() => setOpen(null)} aria-label="Close photo" className="rounded-full bg-white/15 p-2 hover:bg-white/25"><X size={20} /></button>
               </div>
             </div>
-            <div className="relative flex min-h-0 flex-1 items-center justify-center">
+            <div className="relative flex min-h-0 flex-1 items-center justify-center" onClick={(e) => { if (e.target === e.currentTarget) setOpen(null); }}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={viewing.url} alt="" className="max-h-full max-w-full object-contain" />
               {viewIdx > 0 && <button onClick={() => step(-1)} aria-label="Previous photo" className="absolute left-2 rounded-full bg-black/40 p-2 text-white hover:bg-black/60"><ChevronLeft size={20} /></button>}
