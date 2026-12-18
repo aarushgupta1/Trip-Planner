@@ -75,7 +75,7 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
   const [hover, setHover] = useState<string | null>(null);
   const hoverRef = useRef<string | null>(null);
   const tripsRef = useRef(trips);
-  const view = useRef({ rot: [-10, -25] as [number, number], scale: 1, target: null as [number, number] | null, spinning: true, dragging: false });
+  const view = useRef({ rot: [-10, -25] as [number, number], scale: 1, target: null as [number, number] | null, spinning: true, dragging: false, scaleTarget: null as number | null, beforeReplay: 1 });
   const projRef = useRef<GeoProjection | null>(null);
   const sizeRef = useRef(0);
   const replay = useRef<Replay | null>(null);
@@ -83,6 +83,7 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
   const reduceMotion = useRef(false);
 
   const stopReplay = () => {
+    view.current.scaleTarget = view.current.beforeReplay; // zoom back out
     replay.current = null;
     setReplaying(null);
     view.current.spinning = !reduceMotion.current;
@@ -93,7 +94,8 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
     replay.current = rp;
     view.current.target = null;
     view.current.spinning = false;
-    view.current.scale = Math.max(view.current.scale, 1.5);
+    view.current.beforeReplay = view.current.scale;
+    view.current.scaleTarget = Math.max(view.current.scale, 1.5);
     setReplaying(t.id);
     setHoverBoth(t.id);
   };
@@ -143,6 +145,11 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
       raf = requestAnimationFrame(draw);
       if (!visible) return;
       const v = view.current;
+      // ease the zoom toward its target (in for a replay, back out after)
+      if (v.scaleTarget != null) {
+        v.scale += (v.scaleTarget - v.scale) * 0.07;
+        if (Math.abs(v.scaleTarget - v.scale) < 0.005) { v.scale = v.scaleTarget; v.scaleTarget = null; }
+      }
       const rp = replay.current;
       let flight: ReturnType<typeof at> | null = null;
       let progress = 0;
@@ -158,7 +165,7 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
         v.rot = [v.rot[0] + dx * 0.1, v.rot[1] + (tgt[1] - v.rot[1]) * 0.1];
         if (progress >= 1) {
           rp.holdUntil ??= performance.now() + 1800;
-          if (performance.now() > rp.holdUntil) { replay.current = null; setReplaying(null); v.spinning = !reduce; }
+          if (performance.now() > rp.holdUntil) { replay.current = null; setReplaying(null); v.spinning = !reduce; v.scaleTarget = v.beforeReplay; }
         }
       } else if (v.target) {
         v.rot = [v.rot[0] + (v.target[0] - v.rot[0]) * 0.08, v.rot[1] + (v.target[1] - v.rot[1]) * 0.08];
@@ -286,6 +293,7 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
       el.setPointerCapture(e.pointerId);
       last = pos(e); moved = 0;
       view.current.dragging = true; view.current.target = null;
+      view.current.scaleTarget = null;
       if (replay.current) { replay.current = null; setReplaying(null); }
     };
     const move = (e: PointerEvent) => {
@@ -312,6 +320,7 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
     };
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
+      view.current.scaleTarget = null;
       view.current.scale = Math.max(0.8, Math.min(3, view.current.scale * (e.deltaY < 0 ? 1.1 : 0.9)));
     };
     el.addEventListener('pointerdown', down);
