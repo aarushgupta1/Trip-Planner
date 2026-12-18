@@ -175,27 +175,27 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
 
       // soft atmosphere glow just outside the globe
       const halo = ctx.createRadialGradient(w / 2, w / 2, r * 0.98, w / 2, w / 2, r * 1.09);
-      halo.addColorStop(0, 'rgba(90,140,230,0.35)');
+      halo.addColorStop(0, 'rgba(90,140,230,0.14)');
       halo.addColorStop(1, 'rgba(90,140,230,0)');
       ctx.beginPath(); ctx.arc(w / 2, w / 2, r * 1.09, 0, Math.PI * 2); ctx.fillStyle = halo; ctx.fill();
 
       // ocean, lit from the upper left
       const g = ctx.createRadialGradient(w / 2 - r * 0.35, w / 2 - r * 0.4, r * 0.05, w / 2, w / 2, r);
-      g.addColorStop(0, '#eef6ff');
-      g.addColorStop(1, '#a9c6e8');
+      g.addColorStop(0, '#f2f8ff');
+      g.addColorStop(1, '#cfe0f4');
       ctx.beginPath(); path({ type: 'Sphere' }); ctx.fillStyle = g; ctx.fill();
-      ctx.beginPath(); path(LAND as never); ctx.fillStyle = '#a7b9cf'; ctx.fill();
+      ctx.beginPath(); path(LAND as never); ctx.fillStyle = '#b4c3d6'; ctx.fill();
       ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 0.5; ctx.stroke();
 
       // shading over ocean and land: darker toward the edge, a soft highlight
       // up-left, so the sphere reads as round
       const shade = ctx.createRadialGradient(w / 2 - r * 0.3, w / 2 - r * 0.35, r * 0.2, w / 2, w / 2, r);
       shade.addColorStop(0, 'rgba(20,50,110,0)');
-      shade.addColorStop(0.6, 'rgba(20,50,110,0.10)');
-      shade.addColorStop(1, 'rgba(20,50,110,0.42)');
+      shade.addColorStop(0.6, 'rgba(20,50,110,0.03)');
+      shade.addColorStop(1, 'rgba(20,50,110,0.16)');
       ctx.beginPath(); path({ type: 'Sphere' }); ctx.fillStyle = shade; ctx.fill();
       const shine = ctx.createRadialGradient(w / 2 - r * 0.4, w / 2 - r * 0.45, 0, w / 2 - r * 0.4, w / 2 - r * 0.45, r * 0.55);
-      shine.addColorStop(0, 'rgba(255,255,255,0.45)');
+      shine.addColorStop(0, 'rgba(255,255,255,0.18)');
       shine.addColorStop(1, 'rgba(255,255,255,0)');
       ctx.beginPath(); path({ type: 'Sphere' }); ctx.fillStyle = shine; ctx.fill();
 
