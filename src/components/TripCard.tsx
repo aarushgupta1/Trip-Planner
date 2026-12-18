@@ -253,6 +253,7 @@ export default function TripCard({
             message={`Delete “${name}”? This permanently removes the trip along with all of its events, lodgings and notes.`}
             confirmLabel="Delete trip"
             cancelLabel="Keep it"
+            blurBackground={false}
             onConfirm={handleDelete}
             onCancel={() => setConfirming(false)}
           />
@@ -366,6 +367,7 @@ export default function TripCard({
           message={`Delete “${name}”? This permanently removes the trip along with all of its events, lodgings and notes.`}
           confirmLabel="Delete trip"
           cancelLabel="Keep it"
+          blurBackground={false}
           onConfirm={handleDelete}
           onCancel={() => setConfirming(false)}
         />
