@@ -6,7 +6,6 @@ interface ConfirmDialogProps {
   cancelLabel?: string;
   onConfirm: () => void;
   onCancel: () => void;
-  blurBackground?: boolean;
 }
 
 export default function ConfirmDialog({
@@ -15,11 +14,10 @@ export default function ConfirmDialog({
   cancelLabel = 'Keep editing',
   onConfirm,
   onCancel,
-  blurBackground = true,
 }: ConfirmDialogProps) {
   return (
     <div
-      className={['fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4', blurBackground ? 'backdrop-blur-sm' : ''].join(' ')}
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4"
       onMouseDown={(e) => { if (e.target === e.currentTarget) onCancel(); }}
     >
       <div

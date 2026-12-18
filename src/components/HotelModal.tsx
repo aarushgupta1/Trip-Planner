@@ -177,7 +177,7 @@ export default function HotelModal({ hotel, onClose, onSaved, onDeleted }: Hotel
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
       onMouseDown={(e) => { if (e.target === e.currentTarget) handleClose(); }}
     >
       <div
