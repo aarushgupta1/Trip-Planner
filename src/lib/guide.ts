@@ -48,6 +48,10 @@ export function buildGuideContext(input: {
   lines.push(`Trip: ${trip.name}`);
   lines.push(`Dates: ${trip.start_date} to ${trip.end_date} (${dates.length} days). Calendar timezone: ${trip.timezone}.`);
   lines.push(`Stops: ${trip.cities.map((c) => `${c.name}, ${c.country} (${c.start_date} to ${c.end_date})`).join('; ')}`);
+  // The asker's own start and end cities (private to them), for flight/arrival advice.
+  const from = trip.my_origin?.name;
+  const to = trip.my_origin ? (trip.my_origin.end ?? trip.my_origin).name : undefined;
+  if (from && to) lines.push(`This traveller starts the trip in ${from} and ends it in ${to}.`);
   lines.push('');
 
   for (const date of dates) {
@@ -55,7 +59,10 @@ export function buildGuideContext(input: {
     const w = (weather[date] ?? [])
       .map((x) => `${weatherCodeInfo(x.code).label} ${x.high}°/${x.low}°F${x.kind === 'typical' ? ' (historical average)' : ''}`)
       .join(', ');
-    lines.push(`## ${date} — ${cities}${w ? ` — ${w}` : ''}`);
+    const legNote = [from && date === dates[0] ? `traveller arrives from ${from}` : '', to && date === dates[dates.length - 1] ? `traveller returns to ${to}` : '']
+      .filter(Boolean)
+      .join('; ');
+    lines.push(`## ${date} — ${cities}${legNote ? ` (${legNote})` : ''}${w ? ` — ${w}` : ''}`);
     const stay = hotels.filter((h) => getHotelDates(h).includes(date)).map((h) => h.name);
     if (stay.length) lines.push(`Lodging: ${stay.join(', ')}`);
     const day = attractions

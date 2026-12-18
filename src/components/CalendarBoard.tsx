@@ -58,7 +58,7 @@ import type { GuideSuggestion } from '@/lib/guide';
 import NotificationsMenu from './NotificationsMenu';
 import FlightPathIcon from './FlightPathIcon';
 import TimeLabels from './TimeLabels';
-import { Pencil, PanelLeftOpen, WifiOff, CalendarDays, ArrowRight, Clock, Luggage, Camera, Map as MapIcon } from 'lucide-react';
+import { Pencil, PanelLeftOpen, WifiOff, CalendarDays, ArrowRight, Clock, Luggage, Camera, Plane, Map as MapIcon } from 'lucide-react';
 
 // Leaflet touches `window`/`document` at import time, so it can only ever
 // load on the client — ssr: false keeps it (and its CSS) out of the server
@@ -111,8 +111,13 @@ function DayHeader({
   // A day-trip day (e.g. a day trip) belongs to more than one city — everything
   // below renders one badge/weather-line per city rather than assuming a
   // single one.
-  const { trip, getCitiesForDate, cityColor } = useTrip();
+  const { trip, dates: tripDates, getCitiesForDate, cityColor } = useTrip();
   const cities = getCitiesForDate(date);
+  // Your own start and end cities (set on the trip's ticket, private to you):
+  // the first day starts in your start city, the last day ends in your end city.
+  const origin = trip.my_origin ?? null;
+  const fromCity = origin && date === tripDates[0] ? origin.name : null;
+  const toCity = origin && date === tripDates[tripDates.length - 1] ? (origin.end ?? origin).name : null;
   // Only real forecasts and recorded weather are shown. A day too far out for
   // a forecast shows no temperature rather than a historical average.
   const shownWeather = weather?.filter((w) => w.kind !== 'typical');
@@ -144,6 +149,15 @@ function DayHeader({
             beneath it — rather than a row of badges followed by a separate
             stack of weather lines, so on a multi-city day it's
             immediately clear which reading goes with which place. */}
+        {fromCity && (
+          <div
+            className="mt-0.5 inline-flex items-center gap-1 rounded-full border border-dashed border-gray-300 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-gray-500 dark:border-gray-600 dark:text-gray-400"
+            title={`You travel from ${fromCity}`}
+          >
+            <Plane size={9} className="shrink-0" />
+            {fromCity}
+          </div>
+        )}
         <div className="flex items-start justify-center gap-2 mt-0.5 flex-wrap">
           {cities.map((city) => {
             const colors = cityColor(city);
@@ -184,6 +198,15 @@ function DayHeader({
             );
           })}
         </div>
+        {toCity && (
+          <div
+            className="mt-1 inline-flex items-center gap-1 rounded-full border border-dashed border-gray-300 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-gray-500 dark:border-gray-600 dark:text-gray-400"
+            title={`You travel home to ${toCity}`}
+          >
+            <Plane size={9} className="shrink-0 rotate-90" />
+            {toCity}
+          </div>
+        )}
         {shownWeather && shownWeather.length > 0 && (
           <div ref={chooserRef} className="relative mt-1 inline-block">
             <button

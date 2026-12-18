@@ -112,6 +112,14 @@ describe('guide helpers', () => {
     expect(ctx).toContain('10:00-12:00 [landmark] Schönbrunn');
     expect(ctx).toContain('Note: Arrive late');
   });
+  it("tells Aero where this traveller starts and ends", () => {
+    const origin = { name: 'New York', country: 'United States', country_code: 'US', lat: 40.7, lng: -74, timezone: 'America/New_York', end: null };
+    const ctx = buildGuideContext({ trip: { ...LEGACY_TRIP, my_origin: origin }, attractions: [], hotels: [], dayNotes: {} });
+    expect(ctx).toContain('starts the trip in New York and ends it in New York');
+    expect(ctx).toContain('traveller arrives from New York');
+    expect(ctx).toContain('traveller returns to New York');
+    expect(buildGuideContext({ trip: LEGACY_TRIP, attractions: [], hotels: [], dayNotes: {} })).not.toContain('traveller arrives');
+  });
 });
 
 import { stripMarkdown } from '@/lib/guide';
