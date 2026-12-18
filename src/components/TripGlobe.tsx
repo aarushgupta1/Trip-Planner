@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { geoOrthographic, geoPath, geoGraticule10, geoDistance, geoCentroid, geoInterpolate, type GeoProjection } from 'd3-geo';
+import { geoOrthographic, geoPath, geoDistance, geoCentroid, geoInterpolate, type GeoProjection } from 'd3-geo';
 import { Play, Square } from 'lucide-react';
 import { feature } from 'topojson-client';
 import land110 from 'world-atlas/land-110m.json';
@@ -178,7 +178,6 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
       g.addColorStop(0, '#f4f9ff');
       g.addColorStop(1, '#d6e6f7');
       ctx.beginPath(); path({ type: 'Sphere' }); ctx.fillStyle = g; ctx.fill();
-      ctx.beginPath(); path(geoGraticule10()); ctx.strokeStyle = 'rgba(37,87,214,0.10)'; ctx.lineWidth = 0.6; ctx.stroke();
       ctx.beginPath(); path(LAND as never); ctx.fillStyle = '#b9c7d8'; ctx.fill();
       ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 0.5; ctx.stroke();
 
