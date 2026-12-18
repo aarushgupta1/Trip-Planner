@@ -2,7 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Camera, ChevronLeft, ChevronRight, Download, ImagePlus, Link2, MapPin, Share2, Trash2, X } from 'lucide-react';
+import { Camera, ChevronDown, ChevronLeft, ChevronRight, Download, ImagePlus, Link2, MapPin, Share2, Trash2, X } from 'lucide-react';
 import { getSupabaseClient } from '@/lib/supabase';
 import { getPhotos, deletePhoto, getAlbumLink, createAlbumLink, revokeAlbumLink } from '@/app/photos/actions';
 import { addPhotoOffline, getEngine } from '@/lib/offline/client';
@@ -32,6 +32,7 @@ export default function MemoriesPanel({ tripId, onClose }: { tripId: string; onC
   const [linkOpen, setLinkOpen] = useState(false);
   const [link, setLink] = useState<{ token: string | null; isOwner: boolean } | null>(null);
   const [copied, setCopied] = useState(false);
+  const [mapOpen, setMapOpen] = useState(true);
   const fileInput = useRef<HTMLInputElement>(null);
 
   // Photos still waiting on this device, shown straight away.
@@ -271,9 +272,23 @@ export default function MemoriesPanel({ tripId, onClose }: { tripId: string; onC
 
       <div className="relative min-h-0 flex-1">
       <div className="h-full overflow-y-auto">
-        <div className="relative isolate z-0 h-60 border-b border-gray-100 bg-gray-100 dark:border-gray-800">
-          <MemoryMap photos={located} fallbackCenter={center} focus={focus} onOpen={(p) => setOpen(p.id)} />
-        </div>
+        {located.length > 0 && (
+          <>
+            <button
+              type="button"
+              onClick={() => setMapOpen((v) => !v)}
+              aria-expanded={mapOpen}
+              className="flex w-full items-center justify-between border-b border-gray-100 px-4 py-2 text-xs font-semibold text-gray-600 hover:bg-gray-50 dark:border-gray-800 dark:text-gray-300 dark:hover:bg-gray-800/60"
+            >
+              <span className="inline-flex items-center gap-1.5"><MapPin size={13} className="text-blue-600" /> Map · {located.length} {located.length === 1 ? 'photo' : 'photos'} placed</span>
+              <ChevronDown size={14} className={['transition-transform', mapOpen ? 'rotate-180' : ''].join(' ')} />
+            </button>
+            {/* Stays mounted when folded away, so the map keeps its place. */}
+            <div className={['relative isolate z-0 overflow-hidden bg-gray-100 transition-[height] duration-300', mapOpen ? 'h-60 border-b border-gray-100 dark:border-gray-800' : 'h-0'].join(' ')}>
+              <MemoryMap photos={located} fallbackCenter={center} focus={focus} onOpen={(p) => setOpen(p.id)} />
+            </div>
+          </>
+        )}
 
         <div className="flex items-center gap-3 px-4 py-3">
           <button
