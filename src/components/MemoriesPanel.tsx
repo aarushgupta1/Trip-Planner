@@ -135,6 +135,35 @@ export default function MemoriesPanel({ tripId, onClose }: { tripId: string; onC
     return () => window.removeEventListener('keydown', onKey, true);
   });
 
+  // Swipe left/right on the photo to move between photos. The photo follows
+  // the finger, then slides back (or on to the next one) when released.
+  const swipe = useRef<{ x: number; y: number; id: number; locked: boolean } | null>(null);
+  const [dragX, setDragX] = useState(0);
+  const swipeDown = (e: React.PointerEvent) => {
+    if (e.pointerType === 'mouse') return;
+    swipe.current = { x: e.clientX, y: e.clientY, id: e.pointerId, locked: false };
+  };
+  const swipeMove = (e: React.PointerEvent) => {
+    const s0 = swipe.current;
+    if (!s0 || s0.id !== e.pointerId) return;
+    const dx = e.clientX - s0.x;
+    const dy = e.clientY - s0.y;
+    if (!s0.locked && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.2) s0.locked = true;
+    if (s0.locked) {
+      // a little resistance at the first/last photo
+      const atEdge = (dx > 0 && viewIdx === 0) || (dx < 0 && viewIdx === flat.length - 1);
+      setDragX(atEdge ? dx / 4 : dx);
+    }
+  };
+  const swipeEnd = (e: React.PointerEvent) => {
+    const s0 = swipe.current;
+    swipe.current = null;
+    if (!s0 || s0.id !== e.pointerId) return;
+    const dx = e.clientX - s0.x;
+    setDragX(0);
+    if (s0.locked && Math.abs(dx) > 50) step(dx < 0 ? 1 : -1);
+  };
+
   const center = getCityForDate(dates[0]);
 
   return (
@@ -219,9 +248,22 @@ export default function MemoriesPanel({ tripId, onClose }: { tripId: string; onC
                 <button onClick={() => setOpen(null)} aria-label="Close photo" className="rounded-full bg-white/15 p-2 hover:bg-white/25"><X size={20} /></button>
               </div>
             </div>
-            <div className="relative flex min-h-0 flex-1 items-center justify-center" onClick={(e) => { if (e.target === e.currentTarget) setOpen(null); }}>
+            <div
+              className="relative flex min-h-0 flex-1 touch-pan-y select-none items-center justify-center overflow-hidden"
+              onClick={(e) => { if (e.target === e.currentTarget) setOpen(null); }}
+              onPointerDown={swipeDown}
+              onPointerMove={swipeMove}
+              onPointerUp={swipeEnd}
+              onPointerCancel={() => { swipe.current = null; setDragX(0); }}
+            >
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={viewing.url} alt="" className="max-h-full max-w-full object-contain" />
+              <img
+                src={viewing.url}
+                alt=""
+                draggable={false}
+                className="max-h-full max-w-full object-contain"
+                style={{ transform: `translateX(${dragX}px)`, transition: dragX === 0 ? 'transform 0.2s ease' : 'none' }}
+              />
               {viewIdx > 0 && <button onClick={() => step(-1)} aria-label="Previous photo" className="absolute left-2 rounded-full bg-black/40 p-2 text-white hover:bg-black/60"><ChevronLeft size={20} /></button>}
               {viewIdx < flat.length - 1 && <button onClick={() => step(1)} aria-label="Next photo" className="absolute right-2 rounded-full bg-black/40 p-2 text-white hover:bg-black/60"><ChevronRight size={20} /></button>}
             </div>
