@@ -805,3 +805,64 @@ begin
 end;
 $$;
 revoke all on function public.claim_legacy_trip(text) from public, anon, authenticated;
+
+-- Memory map: a shared photo album per trip. Photos are shrunk in the browser
+-- before upload (originals never leave the phone) and the stored copy has no
+-- EXIF, so the exact GPS position is only kept here as a pin. Everyone on the
+-- trip can see a photo; only whoever added it can remove it. 100 per trip.
+create table if not exists trip_photos (
+  id         uuid primary key default gen_random_uuid(),
+  trip_id    uuid not null references trips(id) on delete cascade,
+  created_by uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  path       text not null,
+  thumb_path text not null,
+  lat        double precision,
+  lng        double precision,
+  taken_at   timestamptz, -- camera's own clock time stored as-is, so its date is the date it was taken
+  width      integer,
+  height     integer,
+  created_at timestamptz default now()
+);
+create index if not exists trip_photos_trip_idx on trip_photos (trip_id);
+alter table trip_photos enable row level security;
+drop policy if exists "see_photos" on trip_photos;
+drop policy if exists "add_photos" on trip_photos;
+drop policy if exists "own_photos_delete" on trip_photos;
+create policy "see_photos" on trip_photos for select to authenticated using (public.is_trip_member(trip_id));
+create policy "add_photos" on trip_photos for insert to authenticated
+  with check (public.is_trip_member(trip_id) and created_by = auth.uid());
+create policy "own_photos_delete" on trip_photos for delete to authenticated using (created_by = auth.uid());
+
+create or replace function public.limit_trip_photos()
+returns trigger language plpgsql as $$
+begin
+  if (select count(*) from trip_photos where trip_id = new.trip_id) >= 100 then
+    raise exception 'This trip''s album is full (100 photos).';
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists trip_photos_limit on trip_photos;
+create trigger trip_photos_limit before insert on trip_photos
+  for each row execute function public.limit_trip_photos();
+
+alter table trip_photos replica identity full;
+do $$ begin
+  alter publication supabase_realtime add table trip_photos;
+exception when duplicate_object then null;
+end $$;
+
+-- Photo files. Public bucket with unguessable file names (same approach as
+-- tickets); only people on the trip can add to its folder, and only the
+-- person who added a photo can remove its files.
+insert into storage.buckets (id, name, public)
+values ('memories', 'memories', true)
+on conflict (id) do nothing;
+drop policy if exists "memories_add" on storage.objects;
+drop policy if exists "memories_remove" on storage.objects;
+create policy "memories_add" on storage.objects for insert to authenticated
+  with check (bucket_id = 'memories' and public.is_trip_member(((storage.foldername(name))[1])::uuid));
+create policy "memories_remove" on storage.objects for delete to authenticated
+  using (bucket_id = 'memories' and exists (
+    select 1 from trip_photos p where (p.path = name or p.thumb_path = name) and p.created_by = auth.uid()
+  ));

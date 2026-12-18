@@ -18,6 +18,7 @@ import {
   restoreHotel,
 } from '@/app/actions';
 import type { Attraction, Hotel } from '@/lib/types';
+import { uploadPhotoNow, type PhotoJob } from '@/lib/photoUpload';
 import { createEngine, isNetworkError, type Engine, type Executors } from './engine';
 import { getOfflineStore, type OpName } from './store';
 
@@ -56,6 +57,7 @@ const executors: Executors = {
   setPacked,
   setItemShared,
   deletePackingItem,
+  addPhoto: tolerant((job: PhotoJob) => uploadPhotoNow(job)),
 };
 
 let engine: Engine | null = null;
@@ -170,3 +172,9 @@ export const setItemSharedOffline = (tripId: string, id: string, shared: boolean
   runOrQueue<Ok>(tripId, 'setItemShared', [id, shared], () => setItemShared(id, shared) as Promise<Ok>, okLocal);
 export const deletePackingItemOffline = (tripId: string, id: string) =>
   runOrQueue<Ok>(tripId, 'deletePackingItem', [id], () => deletePackingItem(id) as Promise<Ok>, okLocal);
+
+// Photos wait on this device (the shrunk files are kept with the queued change)
+// and upload when there's a connection.
+export function addPhotoOffline(job: PhotoJob): Promise<void> {
+  return runOrQueue<void>(job.tripId, 'addPhoto', [job], () => uploadPhotoNow(job), () => undefined);
+}

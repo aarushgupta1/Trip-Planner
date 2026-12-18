@@ -52,12 +52,13 @@ import CreateModal from './CreateModal';
 import GuidePanel from './GuidePanel';
 import AeroPlaneIcon from './AeroPlaneIcon';
 import PackingPanel from './PackingPanel';
+import MemoriesPanel from './MemoriesPanel';
 import SlideIn from './SlideIn';
 import type { GuideSuggestion } from '@/lib/guide';
 import NotificationsMenu from './NotificationsMenu';
 import FlightPathIcon from './FlightPathIcon';
 import TimeLabels from './TimeLabels';
-import { Pencil, PanelLeftOpen, WifiOff, CalendarDays, ArrowRight, Clock, Luggage, Map as MapIcon } from 'lucide-react';
+import { Pencil, PanelLeftOpen, WifiOff, CalendarDays, ArrowRight, Clock, Luggage, Camera, Map as MapIcon } from 'lucide-react';
 
 // Leaflet touches `window`/`document` at import time, so it can only ever
 // load on the client — ssr: false keeps it (and its CSS) out of the server
@@ -357,6 +358,7 @@ export default function CalendarBoard({
   const hourlyRequest = useRef<string | null>(null);
   const [showGuide, setShowGuide] = useState(false);
   const [showPacking, setShowPacking] = useState(false);
+  const [showMemories, setShowMemories] = useState(false);
   // An event Aero suggested, opened in the normal add-event form for review.
   const [guideSuggestion, setGuideSuggestion] = useState<GuideSuggestion | null>(null);
   const [colWidth, setColWidth] = useState(200);
@@ -934,19 +936,27 @@ export default function CalendarBoard({
             <div className="flex items-center bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 px-2 py-1.5 shrink-0">
               {/* Sidebar toggle — only useful on mobile since sidebar is always visible on desktop */}
               <button
-                onClick={() => { setSidebarOpen((o) => !o); setShowPacking(false); setShowGuide(false); }}
+                onClick={() => { setSidebarOpen((o) => !o); setShowPacking(false); setShowMemories(false); setShowGuide(false); }}
                 className="sm:hidden p-2.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 active:bg-gray-200 dark:active:bg-gray-700 text-gray-500 dark:text-gray-400 transition-colors"
                 title="Lodgings"
               >
                 <PanelLeftOpen size={20} />
               </button>
               <button
-                onClick={() => { setShowPacking((v) => !v); setShowGuide(false); setSidebarOpen(false); }}
+                onClick={() => { setShowPacking((v) => !v); setShowMemories(false); setShowGuide(false); setSidebarOpen(false); }}
                 className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 text-xs font-semibold transition-colors"
                 title="Your packing list"
               >
                 <Luggage size={13} />
                 <span className="hidden sm:inline">Packing list</span>
+              </button>
+              <button
+                onClick={() => { setShowMemories((v) => !v); setShowPacking(false); setShowGuide(false); setSidebarOpen(false); }}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 text-xs font-semibold transition-colors"
+                title="Trip photos"
+              >
+                <Camera size={13} />
+                <span className="hidden sm:inline">Memories</span>
               </button>
 
               {/* Navigation — centered */}
@@ -974,7 +984,7 @@ export default function CalendarBoard({
 
               <div className="flex items-center gap-1">
                 <button
-                  onClick={() => { setShowGuide((v) => !v); setShowPacking(false); setSidebarOpen(false); }}
+                  onClick={() => { setShowGuide((v) => !v); setShowPacking(false); setShowMemories(false); setSidebarOpen(false); }}
                   className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-blue-600/40 text-blue-600 hover:bg-blue-600/10 text-xs font-semibold transition-colors"
                   title="Ask Aero: questions and ideas for this trip"
                 >
@@ -1136,6 +1146,10 @@ export default function CalendarBoard({
 
       <SlideIn open={showPacking} label="Packing list" storageKey="packing" defaultWidth={520} minWidth={440}>
         <PackingPanel tripId={trip.id} onClose={() => setShowPacking(false)} />
+      </SlideIn>
+
+      <SlideIn open={showMemories} label="Memories" storageKey="memories" defaultWidth={460} minWidth={360}>
+        <MemoriesPanel tripId={trip.id} onClose={() => setShowMemories(false)} />
       </SlideIn>
 
       <SlideIn open={showGuide} label="Aero" storageKey="aero" defaultWidth={400} minWidth={320}>

@@ -15,7 +15,8 @@ export type OpName =
   | 'addPackingItem'
   | 'setPacked'
   | 'setItemShared'
-  | 'deletePackingItem';
+  | 'deletePackingItem'
+  | 'addPhoto';
 
 // One change made on this device that the server hasn't seen yet. `args` are
 // exactly what the matching server action is called with when it's replayed.

@@ -6,7 +6,7 @@ const noop = async () => undefined;
 const execs = (over: Partial<Executors> = {}): Executors => ({
   createAttraction: noop, updateAttraction: noop, deleteAttraction: noop, restoreAttraction: noop,
   upsertDayNote: noop, createHotel: noop, updateHotel: noop, deleteHotel: noop, restoreHotel: noop,
-  addPackingItem: noop, setPacked: noop, setItemShared: noop, deletePackingItem: noop, ...over,
+  addPackingItem: noop, setPacked: noop, setItemShared: noop, deletePackingItem: noop, addPhoto: noop, ...over,
 });
 
 describe('changedFields', () => {

@@ -1,0 +1,75 @@
+'use server';
+
+import { createSupabaseServer, getCurrentUser, isSupabaseConfigured } from '@/lib/supabase/server';
+import { MAX_PHOTOS_PER_TRIP, type Photo } from '@/lib/photos';
+
+type Row = { id: string; path: string; thumb_path: string; lat: number | null; lng: number | null; taken_at: string | null; created_by: string };
+
+export async function getPhotos(tripId: string): Promise<Photo[]> {
+  if (!isSupabaseConfigured()) return [];
+  const supabase = await createSupabaseServer();
+  const user = await getCurrentUser();
+  if (!user) return [];
+  const { data } = await supabase
+    .from('trip_photos')
+    .select('id, path, thumb_path, lat, lng, taken_at, created_by')
+    .eq('trip_id', tripId)
+    .order('taken_at', { ascending: true, nullsFirst: false });
+  const url = (p: string) => supabase.storage.from('memories').getPublicUrl(p).data.publicUrl;
+  return ((data ?? []) as Row[]).map((r) => ({
+    id: r.id,
+    url: url(r.path),
+    thumbUrl: url(r.thumb_path),
+    lat: r.lat,
+    lng: r.lng,
+    // timestamptz comes back as "…+00:00"; keep just the clock time as stored
+    takenAt: r.taken_at ? r.taken_at.replace(' ', 'T').slice(0, 19) : null,
+    mine: r.created_by === user.id,
+  }));
+}
+
+export interface PhotoRecord {
+  id: string;
+  tripId: string;
+  path: string;
+  thumbPath: string;
+  lat: number | null;
+  lng: number | null;
+  takenAt: string | null;
+  width: number;
+  height: number;
+}
+
+// Called once both image files are in storage.
+export async function addPhotoRecord(r: PhotoRecord): Promise<{ ok: true } | { error: string }> {
+  const user = await getCurrentUser();
+  if (!user) return { error: 'You need to sign in again.' };
+  if (!r.path.startsWith(`${r.tripId}/`) || !r.thumbPath.startsWith(`${r.tripId}/`)) return { error: 'Bad photo path.' };
+  const supabase = await createSupabaseServer();
+  const { count } = await supabase.from('trip_photos').select('id', { count: 'exact', head: true }).eq('trip_id', r.tripId);
+  if ((count ?? 0) >= MAX_PHOTOS_PER_TRIP) return { error: `This trip's album is full (${MAX_PHOTOS_PER_TRIP} photos).` };
+  const { error } = await supabase.from('trip_photos').insert({
+    id: r.id,
+    trip_id: r.tripId,
+    path: r.path,
+    thumb_path: r.thumbPath,
+    lat: r.lat,
+    lng: r.lng,
+    taken_at: r.takenAt ? `${r.takenAt}+00` : null,
+    width: r.width,
+    height: r.height,
+  });
+  if (error && !/duplicate key/i.test(error.message)) return { error: error.message };
+  return { ok: true };
+}
+
+export async function deletePhoto(id: string): Promise<{ ok: true } | { error: string }> {
+  const supabase = await createSupabaseServer();
+  const { data: row } = await supabase.from('trip_photos').select('path, thumb_path').eq('id', id).maybeSingle();
+  if (!row) return { error: 'Only the person who added a photo can remove it.' };
+  // Files first: the storage rule checks the photo row still exists.
+  await supabase.storage.from('memories').remove([row.path, row.thumb_path]);
+  const { error } = await supabase.from('trip_photos').delete().eq('id', id);
+  if (error) return { error: error.message };
+  return { ok: true };
+}
