@@ -3,7 +3,7 @@
 import { createSupabaseServer, getCurrentUser, isSupabaseConfigured } from '@/lib/supabase/server';
 import { MAX_PHOTOS_PER_TRIP, type Photo } from '@/lib/photos';
 
-type Row = { id: string; path: string; thumb_path: string; lat: number | null; lng: number | null; taken_at: string | null; created_by: string };
+type Row = { id: string; path: string; thumb_path: string; lat: number | null; lng: number | null; taken_at: string | null; created_by: string; approx: boolean };
 
 export async function getPhotos(tripId: string): Promise<Photo[]> {
   if (!isSupabaseConfigured()) return [];
@@ -12,7 +12,7 @@ export async function getPhotos(tripId: string): Promise<Photo[]> {
   if (!user) return [];
   const { data } = await supabase
     .from('trip_photos')
-    .select('id, path, thumb_path, lat, lng, taken_at, created_by')
+    .select('id, path, thumb_path, lat, lng, taken_at, created_by, approx')
     .eq('trip_id', tripId)
     .order('taken_at', { ascending: true, nullsFirst: false });
   const url = (p: string) => supabase.storage.from('memories').getPublicUrl(p).data.publicUrl;
@@ -25,6 +25,7 @@ export async function getPhotos(tripId: string): Promise<Photo[]> {
     // timestamptz comes back as "…+00:00"; keep just the clock time as stored
     takenAt: r.taken_at ? r.taken_at.replace(' ', 'T').slice(0, 19) : null,
     mine: r.created_by === user.id,
+    approx: r.approx,
   }));
 }
 
@@ -72,6 +73,22 @@ export async function deletePhoto(id: string): Promise<{ ok: true } | { error: s
   const { error } = await supabase.from('trip_photos').delete().eq('id', id);
   if (error) return { error: error.message };
   return { ok: true };
+}
+
+// Pins photos that had no GPS to a spot chosen from the day they were taken.
+// Only your own photos change (the database enforces it).
+export async function placePhotos(items: { id: string; lat: number; lng: number }[]): Promise<{ ok: true; placed: number } | { error: string }> {
+  const user = await getCurrentUser();
+  if (!user) return { error: 'You need to sign in again.' };
+  const supabase = await createSupabaseServer();
+  let placed = 0;
+  for (const it of items.slice(0, MAX_PHOTOS_PER_TRIP)) {
+    if (!Number.isFinite(it.lat) || !Number.isFinite(it.lng) || Math.abs(it.lat) > 90 || Math.abs(it.lng) > 180) continue;
+    const { data, error } = await supabase.from('trip_photos').update({ lat: it.lat, lng: it.lng, approx: true }).eq('id', it.id).is('lat', null).select('id');
+    if (error) return { error: error.message };
+    placed += data?.length ?? 0;
+  }
+  return { ok: true, placed };
 }
 
 // ---- public album link ----

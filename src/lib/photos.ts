@@ -11,6 +11,7 @@ export interface Photo {
   lng: number | null;
   takenAt: string | null; // "YYYY-MM-DDTHH:MM:SS", the camera's own clock
   mine: boolean;
+  approx?: boolean; // pinned from the day's city rather than the photo's own GPS
   pending?: boolean; // saved on this device, waiting to upload
 }
 

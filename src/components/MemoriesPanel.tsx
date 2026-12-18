@@ -4,12 +4,12 @@ import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Camera, ChevronDown, ChevronLeft, ChevronRight, Download, ImagePlus, Link2, MapPin, Share2, Trash2, X } from 'lucide-react';
 import { getSupabaseClient } from '@/lib/supabase';
-import { getPhotos, deletePhoto, getAlbumLink, createAlbumLink, revokeAlbumLink } from '@/app/photos/actions';
+import { getPhotos, deletePhoto, placePhotos, getAlbumLink, createAlbumLink, revokeAlbumLink } from '@/app/photos/actions';
 import { addPhotoOffline, getEngine } from '@/lib/offline/client';
 import { getOfflineStore } from '@/lib/offline/store';
 import { readSnapshot, writeSnapshot } from '@/lib/offline/snapshot';
 import { preparePhoto, type PhotoJob } from '@/lib/photoUpload';
-import { groupByDay, MAX_PHOTOS_PER_TRIP, type Photo } from '@/lib/photos';
+import { groupByDay, photoDay, MAX_PHOTOS_PER_TRIP, type Photo } from '@/lib/photos';
 import { formatDateFull } from '@/lib/utils';
 import { useTrip } from './TripProvider';
 import { useOnlineStatus } from '@/lib/useOnlineStatus';
@@ -257,6 +257,27 @@ export default function MemoriesPanel({ tripId, onClose }: { tripId: string; onC
 
   const center = getCityForDate(dates[0]);
 
+  // A photo with no GPS can be pinned to the city you were in on the day it
+  // was taken (only your own photos, and only for days within the trip).
+  const guessFor = (p: Photo) => {
+    if (p.lat != null || !p.mine || p.pending) return null;
+    const day = photoDay(p.takenAt);
+    if (!day || !dates.includes(day)) return null;
+    const c = getCityForDate(day);
+    return { id: p.id, lat: c.lat, lng: c.lng, name: c.name };
+  };
+  const guesses = all.map(guessFor).filter((g): g is NonNullable<ReturnType<typeof guessFor>> => g !== null);
+  const [placing, setPlacing] = useState(false);
+  const placeByDate = async (items: { id: string; lat: number; lng: number }[]) => {
+    if (!isOnline) { setError('Placing photos needs a connection.'); return; }
+    setError(null);
+    setPlacing(true);
+    const r = await placePhotos(items.map(({ id, lat, lng }) => ({ id, lat, lng }))).catch(() => ({ error: "Couldn't place those photos." }));
+    setPlacing(false);
+    if ('error' in r) setError(r.error);
+    else await refresh();
+  };
+
   return (
     <>
       <div className="flex items-center justify-between border-b border-gray-100 px-4 py-3 dark:border-gray-800">
@@ -304,6 +325,16 @@ export default function MemoriesPanel({ tripId, onClose }: { tripId: string; onC
             {busy ?? (isOnline ? 'Photos with a location appear on the map.' : "You're offline — photos upload when you're back online.")}
           </p>
         </div>
+        {guesses.length > 0 && (
+          <div className="mx-4 mb-3 flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs dark:border-amber-800 dark:bg-amber-950/40">
+            <p className="text-amber-900 dark:text-amber-200">
+              {guesses.length} of your {guesses.length === 1 ? 'photo has' : 'photos have'} no location. Pin {guesses.length === 1 ? 'it' : 'them'} roughly, using the city you were in that day?
+            </p>
+            <button type="button" disabled={placing} onClick={() => void placeByDate(guesses)} className="shrink-0 rounded-lg bg-amber-500 px-3 py-1.5 font-semibold text-white hover:bg-amber-600 disabled:opacity-50">
+              {placing ? 'Placing…' : 'Pin them'}
+            </button>
+          </div>
+        )}
         {all.length > 0 && (
           <div className="px-4 pb-3">
             <button type="button" onClick={() => void toggleLink()} className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700 hover:underline dark:text-blue-400">
@@ -416,6 +447,19 @@ export default function MemoriesPanel({ tripId, onClose }: { tripId: string; onC
               {viewIdx > 0 && <button onClick={() => step(-1)} aria-label="Previous photo" className="absolute left-2 rounded-full bg-black/40 p-2 text-white hover:bg-black/60"><ChevronLeft size={20} /></button>}
               {viewIdx < flat.length - 1 && <button onClick={() => step(1)} aria-label="Next photo" className="absolute right-2 rounded-full bg-black/40 p-2 text-white hover:bg-black/60"><ChevronRight size={20} /></button>}
             </div>
+            {(() => {
+              const g = guessFor(viewing);
+              return g ? (
+                <div className="flex items-center justify-center gap-3 px-4 pb-2 text-xs text-white/80">
+                  <span>No location</span>
+                  <button onClick={() => void placeByDate([g])} disabled={placing} className="rounded-full bg-white/15 px-3 py-1 font-semibold text-white hover:bg-white/25 disabled:opacity-50">
+                    {placing ? 'Placing…' : `Pin near ${g.name}`}
+                  </button>
+                </div>
+              ) : viewing.approx ? (
+                <p className="px-4 pb-1 text-center text-[11px] text-amber-300">Approximate: pinned by the day it was taken</p>
+              ) : null;
+            })()}
             {viewing.takenAt && <p className="px-4 py-2 text-center text-xs text-white/70">{formatDateFull(viewing.takenAt.slice(0, 10))} · {viewing.takenAt.slice(11, 16)}</p>}
           </div>
         )}

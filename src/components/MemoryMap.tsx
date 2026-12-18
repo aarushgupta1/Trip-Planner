@@ -73,10 +73,11 @@ export default function MemoryMap({
       const badge = spot.photos.length > 1
         ? `<span style="position:absolute;top:-6px;right:-6px;background:#dc2626;color:#fff;border-radius:9999px;font:700 10px Inter,system-ui,sans-serif;min-width:18px;height:18px;display:flex;align-items:center;justify-content:center;border:2px solid #fff;">${spot.photos.length}</span>`
         : '';
+      const approx = spot.photos.every((p) => p.approx);
       L.marker([spot.lat, spot.lng], {
         icon: L.divIcon({
           className: '',
-          html: `<div style="position:relative;width:46px;height:46px;border-radius:10px;border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.4);background:#cbd5e1 url('${esc(top.thumbUrl)}') center/cover;">${badge}</div>`,
+          html: `<div style="position:relative;width:46px;height:46px;border-radius:10px;border:3px ${approx ? 'dashed #f59e0b' : 'solid #fff'};box-shadow:0 2px 8px rgba(0,0,0,.4);background:#cbd5e1 url('${esc(top.thumbUrl)}') center/cover;">${badge}</div>`,
           iconSize: [46, 46],
           iconAnchor: [23, 23],
         }),

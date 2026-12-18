@@ -902,3 +902,12 @@ as $$
 $$;
 revoke all on function public.get_shared_album(text) from public;
 grant execute on function public.get_shared_album(text) to anon, authenticated;
+
+-- Photos with no GPS can be placed by their date (the city you were in that
+-- day). Those pins are marked approximate. Only the person who added a photo
+-- can place it.
+alter table trip_photos add column if not exists approx boolean not null default false;
+drop policy if exists "own_photos_update" on trip_photos;
+create policy "own_photos_update" on trip_photos for update to authenticated
+  using (created_by = auth.uid())
+  with check (created_by = auth.uid() and public.is_trip_member(trip_id));
