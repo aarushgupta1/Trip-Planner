@@ -4,7 +4,9 @@ import { useState, useTransition } from 'react';
 import { Attraction, Category, Hotel } from '@/lib/types';
 import { CATEGORY_LABELS, CATEGORY_ICONS, categoriesForTripType, formatDateFull, getMapsUrl, getDirectionsUrl, distanceKm, getHotelDates, timeAgo } from '@/lib/utils';
 import { useTrip } from './TripProvider';
-import { updateAttraction, deleteAttraction, removeTicketUrl } from '@/app/actions';
+import { removeTicketUrl } from '@/app/actions';
+import { updateAttractionOffline, deleteAttractionOffline } from '@/lib/offline/client';
+import { changedFields } from '@/lib/offline/engine';
 import { getEditorName } from '@/lib/editorName';
 import { TICKET_IMAGE_EXTENSION_RE, ticketFilename, uploadTicketFile } from '@/lib/tickets';
 import { isTicketFileTooLarge, MAX_TICKET_FILE_SIZE_LABEL } from '@/lib/ticketLimits';
@@ -115,7 +117,7 @@ export default function EditModal({ people, currentUserId, attraction, allAttrac
     setDeleteError(null);
     setIsDeleting(true);
     try {
-      const deleted = await deleteAttraction(attraction.id);
+      const deleted = await deleteAttractionOffline(attraction.trip_id, attraction);
       onDeleted(deleted);
       onClose();
     } catch (err) {
@@ -193,7 +195,7 @@ export default function EditModal({ people, currentUserId, attraction, allAttrac
       }
       try {
         const editedBy = getEditorName();
-        await updateAttraction(attraction.id, patch, editedBy);
+        await updateAttractionOffline(attraction.trip_id, attraction.id, changedFields(attraction, patch), editedBy);
         onSaved({ ...attraction, ...patch, edited_by: editedBy, updated_at: new Date().toISOString() });
       } catch (err) {
         setSaveError(err instanceof Error ? err.message : "Couldn't save — try again.");

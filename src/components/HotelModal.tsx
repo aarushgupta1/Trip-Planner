@@ -5,7 +5,8 @@ import { Hotel, Currency } from '@/lib/types';
 import { CURRENCY_OPTIONS, currencySymbol, defaultCurrencyForCountry } from '@/lib/currency';
 import { useTrip } from './TripProvider';
 import { hotelPlaceholder } from '@/lib/placeExamples';
-import { createHotel, updateHotel, deleteHotel } from '@/app/actions';
+import { createHotelOffline, updateHotelOffline, deleteHotelOffline } from '@/lib/offline/client';
+import { changedFields } from '@/lib/offline/engine';
 import { getMapsUrl, timeAgo, formatDateShort, datesInRange } from '@/lib/utils';
 import { getEditorName } from '@/lib/editorName';
 import { useOnlineStatus } from '@/lib/useOnlineStatus';
@@ -106,7 +107,7 @@ export default function HotelModal({ hotel, onClose, onSaved, onDeleted }: Hotel
   };
 
   const handleSave = () => {
-    if (!form.name.trim() || !isOnline) return;
+    if (!form.name.trim()) return;
     setSaveError(null);
 
     const trimmedLocation = form.location.trim() || null;
@@ -133,10 +134,10 @@ export default function HotelModal({ hotel, onClose, onSaved, onDeleted }: Hotel
           // Only send location when it actually changed, so the server
           // doesn't re-geocode on every save (same reasoning as attractions).
           if (trimmedLocation !== hotel.location) patch.location = trimmedLocation;
-          await updateHotel(hotel.id, patch, editedBy);
+          await updateHotelOffline(hotel.trip_id, hotel.id, changedFields(hotel, patch), editedBy);
           onSaved({ ...hotel, ...patch, edited_by: editedBy, updated_at: new Date().toISOString() });
         } else {
-          const created = await createHotel(
+          const created = await createHotelOffline(
             {
               trip_id: trip.id,
               name: form.name.trim(),
@@ -165,7 +166,7 @@ export default function HotelModal({ hotel, onClose, onSaved, onDeleted }: Hotel
     setDeleteError(null);
     setIsDeleting(true);
     try {
-      const deleted = await deleteHotel(hotel.id);
+      const deleted = await deleteHotelOffline(hotel.trip_id, hotel);
       onDeleted?.(deleted);
       onClose();
     } catch (err) {
@@ -197,7 +198,7 @@ export default function HotelModal({ hotel, onClose, onSaved, onDeleted }: Hotel
         {!isOnline && (
           <div className="flex items-center gap-2 px-6 py-2 bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-xs">
             <WifiOff size={13} className="shrink-0" />
-            You&apos;re offline — read-only until you&apos;re back online.
+            You&apos;re offline — changes will be saved on your device and synced later.
           </div>
         )}
 
@@ -221,14 +222,14 @@ export default function HotelModal({ hotel, onClose, onSaved, onDeleted }: Hotel
                 value={form.name}
                 onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
                 onKeyDown={(e) => e.key === 'Enter' && handleSave()}
-                disabled={!isOnline}
+                
                 placeholder={hotelPlaceholder(trip.cities[0]?.name ?? '')}
                 className="w-full px-3.5 py-2.5 border border-gray-200 dark:border-gray-700 rounded-xl text-sm bg-gray-50 dark:bg-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500 placeholder-gray-300 dark:placeholder-gray-600 disabled:cursor-not-allowed disabled:opacity-60"
               />
             </div>
             <button
               onClick={handleSave}
-              disabled={isPending || isDeleting || !form.name.trim() || !isOnline}
+              disabled={isPending || isDeleting || !form.name.trim()}
               title={isEditing ? 'Save changes' : 'Add lodging'}
               className="shrink-0 flex items-center gap-1.5 px-3.5 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-xl text-sm font-semibold transition-colors"
             >
@@ -238,7 +239,7 @@ export default function HotelModal({ hotel, onClose, onSaved, onDeleted }: Hotel
             {isEditing && (
               <button
                 onClick={handleDelete}
-                disabled={isDeleting || isPending || !isOnline}
+                disabled={isDeleting || isPending}
                 title="Delete lodging"
                 className="shrink-0 p-2.5 text-red-500 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 hover:text-red-700 dark:hover:text-red-300 rounded-xl transition-colors disabled:opacity-40"
               >
@@ -274,7 +275,7 @@ export default function HotelModal({ hotel, onClose, onSaved, onDeleted }: Hotel
             <LocationAutocomplete
               value={form.location}
               onChange={(v) => setForm((f) => ({ ...f, location: v }))}
-              disabled={!isOnline}
+              
               className="w-full px-3.5 py-2.5 border border-gray-200 dark:border-gray-700 rounded-xl text-sm bg-gray-50 dark:bg-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500 placeholder-gray-300 dark:placeholder-gray-600"
               placeholder={`Lodging address (${cityNames})`}
             />
@@ -290,7 +291,7 @@ export default function HotelModal({ hotel, onClose, onSaved, onDeleted }: Hotel
                 type="date"
                 value={form.check_in}
                 onChange={(e) => handleCheckInChange(e.target.value)}
-                disabled={!isOnline}
+                
                 className="w-full px-3.5 py-2.5 border border-gray-200 dark:border-gray-700 rounded-xl text-sm bg-gray-50 dark:bg-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
               />
             </div>
@@ -302,7 +303,7 @@ export default function HotelModal({ hotel, onClose, onSaved, onDeleted }: Hotel
                 type="date"
                 value={form.check_out}
                 onChange={(e) => handleCheckOutChange(e.target.value)}
-                disabled={!isOnline}
+                
                 className="w-full px-3.5 py-2.5 border border-gray-200 dark:border-gray-700 rounded-xl text-sm bg-gray-50 dark:bg-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
               />
             </div>
@@ -318,7 +319,7 @@ export default function HotelModal({ hotel, onClose, onSaved, onDeleted }: Hotel
                 <button
                   type="button"
                   onClick={resetDatesToRange}
-                  disabled={!isOnline}
+                  
                   className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline disabled:opacity-50 disabled:no-underline"
                 >
                   Reset to check-in/check-out
@@ -333,7 +334,7 @@ export default function HotelModal({ hotel, onClose, onSaved, onDeleted }: Hotel
                     key={d}
                     type="button"
                     onClick={() => toggleAssignedDate(d)}
-                    disabled={!isOnline}
+                    
                     className={[
                       'px-1.5 py-1.5 rounded-lg border text-[10px] font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed',
                       selected
@@ -360,7 +361,7 @@ export default function HotelModal({ hotel, onClose, onSaved, onDeleted }: Hotel
               <select
                 value={form.currency}
                 onChange={(e) => setForm((f) => ({ ...f, currency: e.target.value }))}
-                disabled={!isOnline}
+                
                 aria-label="Currency"
                 className="shrink-0 px-2.5 py-2.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-white dark:bg-gray-900 text-blue-700 dark:text-blue-300 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-60"
               >
@@ -382,7 +383,7 @@ export default function HotelModal({ hotel, onClose, onSaved, onDeleted }: Hotel
                   inputMode="decimal"
                   value={form.price}
                   onChange={(e) => setForm((f) => ({ ...f, price: e.target.value }))}
-                  disabled={!isOnline}
+                  
                   placeholder="0.00"
                   className="min-w-0 flex-1 bg-transparent py-2.5 pr-3 text-lg font-bold text-blue-700 placeholder-blue-200 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 dark:text-blue-300 dark:placeholder-blue-800"
                 />
@@ -404,7 +405,7 @@ export default function HotelModal({ hotel, onClose, onSaved, onDeleted }: Hotel
               type="text"
               value={form.confirmation_number}
               onChange={(e) => setForm((f) => ({ ...f, confirmation_number: e.target.value }))}
-              disabled={!isOnline}
+              
               placeholder="Booking confirmation #"
               className="w-full px-3.5 py-2.5 border border-gray-200 dark:border-gray-700 rounded-xl text-sm bg-gray-50 dark:bg-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500 placeholder-gray-300 dark:placeholder-gray-600 disabled:cursor-not-allowed disabled:opacity-60"
             />
@@ -419,7 +420,7 @@ export default function HotelModal({ hotel, onClose, onSaved, onDeleted }: Hotel
               value={form.notes}
               onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
               rows={3}
-              disabled={!isOnline}
+              
               placeholder="Room type, breakfast included, front desk hours…"
               className="w-full px-3.5 py-2.5 border border-gray-200 dark:border-gray-700 rounded-xl text-sm bg-gray-50 dark:bg-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none placeholder-gray-300 dark:placeholder-gray-600 disabled:cursor-not-allowed disabled:opacity-60"
             />

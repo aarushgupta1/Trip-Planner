@@ -28,7 +28,7 @@ export async function getPackingItems(tripId: string): Promise<PackingItem[]> {
   }));
 }
 
-export async function addPackingItem(tripId: string, name: string, shared: boolean): Promise<Result<{ item: PackingItem }>> {
+export async function addPackingItem(tripId: string, name: string, shared: boolean, id?: string): Promise<Result<{ item: PackingItem }>> {
   const clean = cleanItemName(name);
   if (!clean) return { error: 'Type what to pack.' };
   const supabase = await createSupabaseServer();
@@ -38,7 +38,7 @@ export async function addPackingItem(tripId: string, name: string, shared: boole
   if ((count ?? 0) >= MAX_PACKING_ITEMS) return { error: 'This packing list is full.' };
   const { data, error } = await supabase
     .from('packing_items')
-    .insert({ trip_id: tripId, name: clean, shared, created_by: user.id })
+    .insert({ ...(id ? { id } : {}), trip_id: tripId, name: clean, shared, created_by: user.id })
     .select('id, name, shared')
     .single();
   if (error || !data) return { error: error?.message ?? "Couldn't add that." };

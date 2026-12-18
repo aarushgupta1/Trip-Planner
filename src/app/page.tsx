@@ -1,3 +1,4 @@
+import OfflinePrefetch from '@/components/OfflinePrefetch';
 import Link from 'next/link';
 import { Plus, AlertTriangle, Plane } from 'lucide-react';
 import BrandMark from '@/components/BrandMark';
@@ -66,6 +67,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
 
   return (
     <main className="min-h-dvh bg-gray-50 dark:bg-gray-950">
+      <OfflinePrefetch tripIds={current.map((t) => t.id)} />
       <header className="h-14 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 flex items-center justify-between px-4 sm:px-6 shadow-sm">
         <div className="flex items-center gap-2">
           <BrandMark />

@@ -6,7 +6,7 @@ import { CATEGORY_LABELS, CATEGORY_ICONS, categoriesForTripType, formatDateFull,
 import { getNowInZone } from '@/lib/tripTime';
 import { useTrip } from './TripProvider';
 import { attractionPlaceholder } from '@/lib/placeExamples';
-import { createAttractionObject } from '@/app/actions';
+import { createAttractionOffline } from '@/lib/offline/client';
 import { getEditorName } from '@/lib/editorName';
 import { TICKET_IMAGE_EXTENSION_RE, uploadTicketFile } from '@/lib/tickets';
 import { isTicketFileTooLarge, MAX_TICKET_FILE_SIZE_LABEL } from '@/lib/ticketLimits';
@@ -100,7 +100,7 @@ export default function CreateModal({ date, startTime, prefill, people, currentU
   const categories = categoriesForTripType(trip.trip_type);
 
   const handleCreate = () => {
-    if (!form.name.trim() || !isOnline) return;
+    if (!form.name.trim()) return;
     if (!form.scheduled_date || !form.start_time || !form.end_time) {
       setConflictError('Day, start time, and end time are all required.');
       return;
@@ -116,7 +116,7 @@ export default function CreateModal({ date, startTime, prefill, people, currentU
     startTransition(async () => {
       let attraction;
       try {
-        attraction = await createAttractionObject(
+        attraction = await createAttractionOffline(
           {
             trip_id: trip.id,
             name: form.name.trim(),
@@ -133,7 +133,8 @@ export default function CreateModal({ date, startTime, prefill, people, currentU
             arrival_timezone: form.arrival_timezone,
             visible_to: visibleTo,
           },
-          getEditorName()
+          getEditorName(),
+          currentUserId
         );
       } catch (err) {
         setCreateError(err instanceof Error ? err.message : "Couldn't save — try again.");
@@ -179,7 +180,7 @@ export default function CreateModal({ date, startTime, prefill, people, currentU
         {!isOnline && (
           <div className="flex items-center gap-2 px-6 py-2 bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-xs">
             <WifiOff size={13} className="shrink-0" />
-            You&apos;re offline — new events can&apos;t be added until you&apos;re back online.
+            You&apos;re offline — this will be saved on your device and synced later. Tickets can be added once you&apos;re online.
           </div>
         )}
 
@@ -485,7 +486,7 @@ export default function CreateModal({ date, startTime, prefill, people, currentU
             </button>
             <button
               onClick={handleCreate}
-              disabled={isPending || !form.name.trim() || !isOnline || !form.scheduled_date || !form.start_time || !form.end_time}
+              disabled={isPending || !form.name.trim() || !form.scheduled_date || !form.start_time || !form.end_time}
               className="flex-1 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-xl text-sm font-semibold transition-colors"
             >
               {isPending ? 'Adding…' : 'Add to trip'}

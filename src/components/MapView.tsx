@@ -54,6 +54,7 @@ export default function MapView({ attractions, hotels, initialDate, onClose }: M
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors',
       maxZoom: 19,
+      crossOrigin: true, // lets the service worker cache tiles for offline use
     }).addTo(map);
     layerRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;

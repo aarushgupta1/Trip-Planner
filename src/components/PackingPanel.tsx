@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Luggage, Plus, Users, X } from 'lucide-react';
 import { getSupabaseClient } from '@/lib/supabase';
-import { addPackingItem, deletePackingItem, getPackingItems, setItemShared, setPacked } from '@/app/packing/actions';
+import { getPackingItems } from '@/app/packing/actions';
+import { addPackingItemOffline, deletePackingItemOffline, setItemSharedOffline, setPackedOffline, getEngine } from '@/lib/offline/client';
+import { readSnapshot, writeSnapshot } from '@/lib/offline/snapshot';
 import { PackingItem, packedCount, sortItems } from '@/lib/packing';
 
 // Each person's packing list. Items marked "shared" show up on everyone's
@@ -30,12 +32,15 @@ export default function PackingPanel({ tripId, onClose }: { tripId: string; onCl
 
   const refresh = useCallback(() => {
     if (busy()) { needsRefresh.current = true; return; }
+    // Changes waiting to sync: keep showing this device's version.
+    if (getEngine().getState().pending > 0) return;
     const startedAt = Date.now();
     getPackingItems(tripId)
       .then((rows) => {
         // A save started or finished while this was loading: it may be stale.
         if (busy() || startedAt < lastWriteDone.current) { needsRefresh.current = true; return; }
         setItems(rows);
+        writeSnapshot(tripId, 'packing', rows);
       })
       .catch(() => {});
   }, [tripId]);
@@ -64,10 +69,21 @@ export default function PackingPanel({ tripId, onClose }: { tripId: string; onCl
   useEffect(() => {
     let cancelled = false;
     getPackingItems(tripId)
-      .then((rows) => { if (!cancelled) setItems(rows); })
-      .catch(() => { if (!cancelled) { setItems([]); setError("Couldn't load your packing list."); } });
+      .then((rows) => { if (!cancelled) { setItems(rows); writeSnapshot(tripId, 'packing', rows); } })
+      .catch(async () => {
+        const saved = await readSnapshot<PackingItem[]>(tripId, 'packing');
+        if (cancelled) return;
+        if (saved) setItems(saved);
+        else { setItems([]); setError("Couldn't load your packing list."); }
+      });
     return () => { cancelled = true; };
   }, [tripId]);
+
+  // Keep the device copy current, and reload once offline changes have synced.
+  useEffect(() => {
+    if (items) writeSnapshot(tripId, 'packing', items);
+  }, [items, tripId]);
+  useEffect(() => getEngine().onFlushed((ids) => { if (ids.includes(tripId)) scheduleRefresh(); }), [tripId, scheduleRefresh]);
 
   // Someone else added, changed or ticked an item: reload the list.
   useEffect(() => {
@@ -98,7 +114,7 @@ export default function PackingPanel({ tripId, onClose }: { tripId: string; onCl
     update(item.id, { packed: next });
     itemsRef.current = (itemsRef.current ?? []).map((i) => (i.id === item.id ? { ...i, packed: next } : i));
     setError(null);
-    save(item.id, () => setPacked(item.id, next)).then((r) => {
+    save(item.id, () => setPackedOffline(tripId, item.id, next)).then((r) => {
       // Only undo if nothing newer is waiting on this item.
       if ('error' in r && !inFlight.current.has(item.id)) { update(item.id, { packed: !next }); setError(r.error); }
     });
@@ -111,7 +127,7 @@ export default function PackingPanel({ tripId, onClose }: { tripId: string; onCl
     if (!text.trim()) return;
     setError(null);
     setDrafts((d) => ({ ...d, [field]: '' }));
-    save('new', () => addPackingItem(tripId, text, shared)).then((r) => {
+    save('new', () => addPackingItemOffline(tripId, text, shared)).then((r) => {
       if ('error' in r) { setError(r.error); setDrafts((d) => ({ ...d, [field]: text })); }
       else setItems((prev) => ((prev ?? []).some((i) => i.id === r.item.id) ? prev : [...(prev ?? []), r.item]));
     });
@@ -120,7 +136,7 @@ export default function PackingPanel({ tripId, onClose }: { tripId: string; onCl
   const remove = (item: PackingItem) => {
     const before = itemsRef.current;
     setItems((prev) => (prev ?? []).filter((i) => i.id !== item.id));
-    save(item.id, () => deletePackingItem(item.id)).then((r) => {
+    save(item.id, () => deletePackingItemOffline(tripId, item.id)).then((r) => {
       if ('error' in r) { setItems(before); setError(r.error); }
     });
   };
@@ -128,7 +144,7 @@ export default function PackingPanel({ tripId, onClose }: { tripId: string; onCl
   const toggleShared = (item: PackingItem) => {
     const next = !item.shared;
     update(item.id, { shared: next });
-    save(item.id, () => setItemShared(item.id, next)).then((r) => {
+    save(item.id, () => setItemSharedOffline(tripId, item.id, next)).then((r) => {
       if ('error' in r && !inFlight.current.has(item.id)) { update(item.id, { shared: !next }); setError(r.error); }
     });
   };

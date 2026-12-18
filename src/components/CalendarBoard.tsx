@@ -37,10 +37,12 @@ import {
 } from '@/lib/timeUtils';
 import { getSupabaseClient } from '@/lib/supabase';
 import { useOnlineStatus } from '@/lib/useOnlineStatus';
+import { useOfflineTrip } from '@/lib/offline/useOfflineTrip';
+import SyncStatus from '@/components/SyncStatus';
 import { getNowInZone } from '@/lib/tripTime';
 import { useNowInZone } from '@/lib/tripClock';
 import { usePushNotifications } from '@/lib/pushNotifications';
-import { updateAttraction, upsertDayNote, restoreAttraction, restoreHotel } from '@/app/actions';
+import { updateAttractionOffline, upsertDayNoteOffline, restoreAttractionOffline, restoreHotelOffline } from '@/lib/offline/client';
 import DayColumn from './DayColumn';
 import HotelsSidebar from './HotelsSidebar';
 import HotelModal from './HotelModal';
@@ -376,6 +378,7 @@ export default function CalendarBoard({
   const [, startTransition] = useTransition();
   const isOnline = useOnlineStatus();
   const { trip, dates: TRIP_DATES, nextDate, homeShiftMinutes } = useTrip();
+  const sync = useOfflineTrip({ tripId: trip.id, attractions, hotels, dayNotes, setAttractions, setHotels, setDayNotes });
   const now = useNowInZone(trip.timezone);
   const [lastSynced, setLastSynced] = useState<number | null>(null);
   // Tracks whether the initial "jump to today's page" has happened yet, so
@@ -587,7 +590,7 @@ export default function CalendarBoard({
   const commitDayNote = (date: string, text: string) => {
     startTransition(async () => {
       try {
-        await upsertDayNote(trip.id, date, text, getEditorName());
+        await upsertDayNoteOffline(trip.id, date, text, getEditorName());
       } catch {
         setToastMsg("Couldn't save your travelpad — check your connection and try again.");
       }
@@ -764,7 +767,8 @@ export default function CalendarBoard({
 
     startTransition(async () => {
       try {
-        await updateAttraction(
+        await updateAttractionOffline(
+          trip.id,
           attractionId,
           {
             scheduled_date: newDate,
@@ -792,7 +796,7 @@ export default function CalendarBoard({
     );
     startTransition(async () => {
       try {
-        await updateAttraction(id, { end_time: newEndTime }, getEditorName());
+        await updateAttractionOffline(trip.id, id, { end_time: newEndTime }, getEditorName());
       } catch {
         setAttractions((prev) => prev.map((a) => (a.id === id ? { ...a, end_time: previousEndTime } : a)));
         setToastMsg("Couldn't resize — check your connection and try again.");
@@ -827,10 +831,10 @@ export default function CalendarBoard({
     startTransition(async () => {
       try {
         if (pending.kind === 'attraction') {
-          const restored = await restoreAttraction(pending.data as Attraction);
+          const restored = await restoreAttractionOffline(trip.id, pending.data as Attraction);
           handleAttractionCreated(restored);
         } else {
-          const restored = await restoreHotel(pending.data as Hotel);
+          const restored = await restoreHotelOffline(trip.id, pending.data as Hotel);
           handleHotelSaved(restored);
         }
       } catch {
@@ -867,15 +871,16 @@ export default function CalendarBoard({
               onAddHotel={() => { setHotelModalState({ mode: 'add' }); setSidebarOpen(false); }}
               onHotelClick={(hotel) => { setHotelModalState({ mode: 'edit', hotel }); setSidebarOpen(false); }}
               onClose={() => setSidebarOpen(false)}
-              readOnly={!isOnline}
+              readOnly={false}
             />
           </div>
 
           <div className="flex-1 flex flex-col overflow-hidden min-w-0">
+            <div className="fixed bottom-4 left-4 z-40"><SyncStatus sync={sync} isOnline={isOnline} /></div>
             {!isOnline && (
               <div className="flex items-center justify-center gap-2 bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200 dark:border-amber-800 px-3 py-1.5 text-amber-800 dark:text-amber-300 text-xs shrink-0">
                 <WifiOff size={13} className="shrink-0" />
-                You&apos;re offline — viewing cached data{lastSynced ? ` from ${timeAgo(lastSynced)}` : ''}, read-only until you&apos;re back online.
+                You&apos;re offline — viewing cached data{lastSynced ? ` from ${timeAgo(lastSynced)}` : ''}, your changes are saved on this device and will sync when you&apos;re back online.
               </div>
             )}
             {/* Utility bar — search and the less time-critical controls live
@@ -1035,7 +1040,7 @@ export default function CalendarBoard({
                   dimmed={hourlyVisible && hourlyDate !== date}
                   onNoteChange={(v) => updateDayNote(date, v)}
                   onNoteCommit={(v) => commitDayNote(date, v)}
-                  readOnly={!isOnline}
+                  readOnly={false}
                   isToday={date === now?.date}
                 />
               ))}
@@ -1055,7 +1060,7 @@ export default function CalendarBoard({
                   travelSegments={travelSegments}
                   travelModes={travelModes}
                   onTravelModeChange={updateTravelMode}
-                  readOnly={!isOnline}
+                  readOnly={false}
                   nowMinutes={date === now?.date ? now.minutes : null}
                   dimmed={hourlyVisible && hourlyDate !== date}
                 />
@@ -1125,7 +1130,7 @@ export default function CalendarBoard({
             setEditingAttraction(null);
           }}
           onDeleted={handleAttractionDeleted}
-          readOnly={!isOnline}
+          readOnly={false}
         />
       )}
 

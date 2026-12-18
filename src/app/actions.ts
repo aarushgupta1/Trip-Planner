@@ -38,6 +38,7 @@ export async function getAttractions(tripId: string): Promise<Attraction[]> {
 
 export async function createAttractionObject(
   data: {
+    id?: string; // chosen on the device so a change made offline can be replayed safely
     trip_id: string;
     name: string;
     description: string | null;
@@ -257,6 +258,7 @@ export async function getHotels(tripId: string): Promise<Hotel[]> {
 
 export async function createHotel(
   data: {
+    id?: string;
     trip_id: string;
     name: string;
     location: string | null;
