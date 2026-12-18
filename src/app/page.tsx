@@ -10,6 +10,8 @@ import { homeCityFromTimezone } from '@/lib/ticket';
 import NameGreeting from '@/components/NameGreeting';
 import TripCard from '@/components/TripCard';
 import UserMenu from '@/components/UserMenu';
+import TripGlobe, { type GlobeTrip } from '@/components/TripGlobe';
+import { formatDateRange } from '@/lib/utils';
 
 export const metadata = { title: 'My trips · Trip Planner' };
 
@@ -26,6 +28,25 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const past = trips.filter((t) => t.end_date < today).sort((a, b) => b.start_date.localeCompare(a.start_date));
 
   const displayName = (user?.user_metadata?.full_name as string | undefined) ?? '';
+
+  // Each trip's route for the globe: your start city, every stop in order, your end city.
+  const ACCENT: Record<string, string> = { ski: '#5fcfea', sightseeing: '#2557d6', beach: '#0284c7' };
+  const globeTrips: GlobeTrip[] = [...current, ...past]
+    .map((t) => {
+      const stops = getCityOrder(t.cities).map((c) => ({ lat: c.lat, lng: c.lng, name: c.name }));
+      const start = t.my_origin ? [{ lat: t.my_origin.lat, lng: t.my_origin.lng, name: t.my_origin.name }] : [];
+      const endCity = t.my_origin?.end ?? t.my_origin;
+      const end = endCity ? [{ lat: endCity.lat, lng: endCity.lng, name: endCity.name }] : [];
+      return {
+        id: t.id,
+        name: t.name,
+        color: ACCENT[t.trip_type] ?? '#2557d6',
+        past: t.end_date < today,
+        dates: formatDateRange(t.start_date, t.end_date),
+        points: [...start, ...stops, ...end].filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng)),
+      };
+    })
+    .filter((t) => t.points.length > 0);
 
   const renderCard = (t: (typeof trips)[number]) => (
     <TripCard
@@ -140,6 +161,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           </div>
         ) : (
           <div className="space-y-8">
+            {globeTrips.length > 0 && <TripGlobe trips={globeTrips} />}
             {current.length > 0 && (
               <section>
                 <h2 className="mb-3 flex items-center gap-2 font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-blue-600 dark:text-blue-400">
