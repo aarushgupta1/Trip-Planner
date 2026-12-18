@@ -88,6 +88,11 @@ export const CATEGORY_COLORS: Record<Category, { bg: string; text: string; borde
   beach: { bg: 'bg-amber-50 dark:bg-amber-950', text: 'text-amber-700 dark:text-amber-300', border: 'border-amber-200 dark:border-amber-800', dot: 'bg-amber-400' },
   water: { bg: 'bg-cyan-50 dark:bg-cyan-950', text: 'text-cyan-700 dark:text-cyan-300', border: 'border-cyan-200 dark:border-cyan-800', dot: 'bg-cyan-400' },
   boat: { bg: 'bg-blue-50 dark:bg-blue-950', text: 'text-blue-700 dark:text-blue-300', border: 'border-blue-200 dark:border-blue-800', dot: 'bg-blue-400' },
+  campsite: { bg: 'bg-emerald-50 dark:bg-emerald-950', text: 'text-emerald-700 dark:text-emerald-300', border: 'border-emerald-200 dark:border-emerald-800', dot: 'bg-emerald-400' },
+  hike: { bg: 'bg-lime-50 dark:bg-lime-950', text: 'text-lime-700 dark:text-lime-300', border: 'border-lime-200 dark:border-lime-800', dot: 'bg-lime-500' },
+  fishing: { bg: 'bg-sky-50 dark:bg-sky-950', text: 'text-sky-700 dark:text-sky-300', border: 'border-sky-200 dark:border-sky-800', dot: 'bg-sky-400' },
+  campfire: { bg: 'bg-orange-50 dark:bg-orange-950', text: 'text-orange-700 dark:text-orange-300', border: 'border-orange-200 dark:border-orange-800', dot: 'bg-orange-400' },
+  stargaze: { bg: 'bg-violet-50 dark:bg-violet-950', text: 'text-violet-700 dark:text-violet-300', border: 'border-violet-200 dark:border-violet-800', dot: 'bg-violet-400' },
   spa: { bg: 'bg-teal-50 dark:bg-teal-950', text: 'text-teal-700 dark:text-teal-300', border: 'border-teal-200 dark:border-teal-800', dot: 'bg-teal-400' },
   other: {
     bg: 'bg-gray-50 dark:bg-gray-800',
@@ -116,6 +121,11 @@ export const CATEGORY_LABELS: Record<Category, string> = {
   water: 'Water sports',
   boat: 'Boat trip',
   spa: 'Spa & wellness',
+  campsite: 'Campsite',
+  hike: 'Hiking',
+  fishing: 'Fishing',
+  campfire: 'Campfire',
+  stargaze: 'Stargazing',
 };
 
 export const CATEGORY_ICONS: Record<Category, string> = {
@@ -137,6 +147,11 @@ export const CATEGORY_ICONS: Record<Category, string> = {
   water: '🏄',
   boat: '⛵',
   spa: '💆',
+  campsite: '⛺',
+  hike: '🥾',
+  fishing: '🎣',
+  campfire: '🔥',
+  stargaze: '🌌',
 };
 
 // Categories actually offered in the category picker (create/edit modals)
@@ -155,9 +170,9 @@ export const SELECTABLE_CATEGORIES: Category[] = [
   'other',
 ];
 
-export type TripType = 'sightseeing' | 'ski' | 'beach';
-export const TRIP_TYPES: TripType[] = ['sightseeing', 'ski', 'beach'];
-export const TRIP_TYPE_LABELS: Record<TripType, string> = { sightseeing: 'Sightseeing', ski: 'Ski', beach: 'Beach' };
+export type TripType = 'sightseeing' | 'ski' | 'beach' | 'camping';
+export const TRIP_TYPES: TripType[] = ['sightseeing', 'ski', 'beach', 'camping'];
+export const TRIP_TYPE_LABELS: Record<TripType, string> = { sightseeing: 'Sightseeing', ski: 'Ski', beach: 'Beach', camping: 'Camping' };
 export function normalizeTripType(v: unknown): TripType {
   return TRIP_TYPES.includes(v as TripType) ? (v as TripType) : 'sightseeing';
 }
@@ -168,6 +183,7 @@ const CATEGORIES_BY_TRIP_TYPE: Record<TripType, Category[]> = {
   sightseeing: SELECTABLE_CATEGORIES,
   ski: ['slopes', 'lesson', 'rental', 'apres', 'food', 'spa', 'entertainment', 'flights', 'travel', 'other'],
   beach: ['beach', 'water', 'boat', 'spa', 'food', 'landmark', 'entertainment', 'flights', 'travel', 'other'],
+  camping: ['campsite', 'hike', 'fishing', 'campfire', 'stargaze', 'water', 'food', 'landmark', 'flights', 'travel', 'other'],
 };
 export function categoriesForTripType(type: TripType, current?: Category): Category[] {
   const list = CATEGORIES_BY_TRIP_TYPE[type] ?? SELECTABLE_CATEGORIES;

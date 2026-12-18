@@ -126,9 +126,11 @@ body {
 .ticket-ski { --accent: #5fcfea; --stub: #eefafd; }
 .ticket-sightseeing { --accent: #2557d6; --stub: #edf1fc; }
 .ticket-beach { --accent: #0284c7; --stub: #ebf5fb; }
+.ticket-camping { --accent: #14286b; --stub: #eceffa; }
 .dark .ticket-ski { --accent: #b4f1ff; --stub: #15303a; }
 .dark .ticket-sightseeing { --accent: #6f9bff; --stub: #172236; }
 .dark .ticket-beach { --accent: #38bdf8; --stub: #172a38; }
+.dark .ticket-camping { --accent: #8fa4f0; --stub: #151b33; }
 .ticket:hover {
   transform: translateY(-2px);
   filter: drop-shadow(0 6px 10px rgb(16 24 40 / 0.14));

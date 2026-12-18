@@ -30,7 +30,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const displayName = (user?.user_metadata?.full_name as string | undefined) ?? '';
 
   // Each trip's route for the globe: your start city, every stop in order, your end city.
-  const ACCENT: Record<string, string> = { ski: '#5fcfea', sightseeing: '#2557d6', beach: '#0284c7' };
+  const ACCENT: Record<string, string> = { ski: '#5fcfea', sightseeing: '#2557d6', beach: '#0284c7', camping: '#14286b' };
   const globeTrips: GlobeTrip[] = [...current, ...past]
     .map((t) => {
       const stops = getCityOrder(t.cities).map((c) => ({ lat: c.lat, lng: c.lng, name: c.name }));

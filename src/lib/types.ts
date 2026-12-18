@@ -7,7 +7,8 @@ import { CalendarTimezone } from './utils';
 // adds "palace" / "cathedral" / "tour" instead.
 export type Category = 'museum' | 'food' | 'landmark' | 'palace' | 'cathedral' | 'tour' | 'entertainment' | 'flights' | 'travel' | 'other'
   | 'slopes' | 'lesson' | 'rental' | 'apres' // ski
-  | 'beach' | 'water' | 'boat' | 'spa'; // beach
+  | 'beach' | 'water' | 'boat' | 'spa' // beach
+  | 'campsite' | 'hike' | 'fishing' | 'campfire' | 'stargaze'; // camping
 
 export interface Attraction {
   id: string;
