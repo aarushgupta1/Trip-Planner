@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { geoOrthographic, geoPath, geoGraticule10, geoDistance, geoCentroid, type GeoProjection } from 'd3-geo';
+import { geoOrthographic, geoPath, geoGraticule10, geoDistance, geoCentroid, geoInterpolate, type GeoProjection } from 'd3-geo';
+import { Play, Square } from 'lucide-react';
 import { feature } from 'topojson-client';
 import land110 from 'world-atlas/land-110m.json';
 
@@ -25,6 +26,47 @@ function dedupe(pts: GlobePoint[]): GlobePoint[] {
   return pts.filter((p, i) => i === 0 || p.lat !== pts[i - 1].lat || p.lng !== pts[i - 1].lng);
 }
 
+// A replay flies a plane along the trip's route: the line draws behind it, the
+// camera follows, and each city's name appears as it's reached.
+interface Replay {
+  id: string;
+  startedAt: number;
+  duration: number;
+  samples: { pos: [number, number]; u: number }[]; // u = share of the journey, 0..1
+  stops: { name: string; pos: [number, number]; u: number }[];
+  holdUntil?: number;
+}
+
+function buildReplay(t: GlobeTrip, now: number): Replay | null {
+  const pts = dedupe(t.points);
+  if (pts.length < 2) return null;
+  const legs = pts.slice(1).map((p, i) => {
+    const a = lonLat(pts[i]); const b = lonLat(p);
+    return { a, b, w: Math.max(geoDistance(a, b), 0.08) };
+  });
+  const total = legs.reduce((n, l) => n + l.w, 0);
+  const samples: Replay['samples'] = [{ pos: lonLat(pts[0]), u: 0 }];
+  const stops: Replay['stops'] = [{ name: pts[0].name, pos: lonLat(pts[0]), u: 0 }];
+  let acc = 0;
+  legs.forEach((l, i) => {
+    const interp = geoInterpolate(l.a, l.b);
+    for (let s = 1; s <= 48; s++) samples.push({ pos: interp(s / 48), u: (acc + (l.w * s) / 48) / total });
+    acc += l.w;
+    stops.push({ name: pts[i + 1].name, pos: l.b, u: acc / total });
+  });
+  return { id: t.id, startedAt: now, duration: Math.min(16000, Math.max(5000, legs.length * 2800)), samples, stops };
+}
+
+function at(rp: Replay, p: number): { pos: [number, number]; ahead: [number, number]; upTo: [number, number][] } {
+  const s = rp.samples;
+  let i = 1;
+  while (i < s.length - 1 && s[i].u < p) i++;
+  const a = s[i - 1]; const b = s[i];
+  const f = b.u === a.u ? 1 : Math.min(1, Math.max(0, (p - a.u) / (b.u - a.u)));
+  const pos: [number, number] = geoInterpolate(a.pos, b.pos)(f);
+  return { pos, ahead: b.pos, upTo: [...s.slice(0, i).map((x) => x.pos), pos] };
+}
+
 // A drag-to-spin globe of every trip, drawn on a canvas with no 3D library.
 export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
   const router = useRouter();
@@ -36,6 +78,25 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
   const view = useRef({ rot: [-10, -25] as [number, number], scale: 1, target: null as [number, number] | null, spinning: true, dragging: false });
   const projRef = useRef<GeoProjection | null>(null);
   const sizeRef = useRef(0);
+  const replay = useRef<Replay | null>(null);
+  const [replaying, setReplaying] = useState<string | null>(null);
+  const reduceMotion = useRef(false);
+
+  const stopReplay = () => {
+    replay.current = null;
+    setReplaying(null);
+    view.current.spinning = !reduceMotion.current;
+  };
+  const startReplay = (t: GlobeTrip) => {
+    const rp = buildReplay(t, -1);
+    if (!rp) return;
+    replay.current = rp;
+    view.current.target = null;
+    view.current.spinning = false;
+    view.current.scale = Math.max(view.current.scale, 1.5);
+    setReplaying(t.id);
+    setHoverBoth(t.id);
+  };
 
   const setHoverBoth = (id: string | null) => {
     hoverRef.current = id;
@@ -58,6 +119,7 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
     const ctx = el.getContext('2d');
     if (!ctx) return;
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    reduceMotion.current = reduce;
     if (reduce) view.current.spinning = false;
     let raf = 0;
     let visible = true;
@@ -81,7 +143,24 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
       raf = requestAnimationFrame(draw);
       if (!visible) return;
       const v = view.current;
-      if (v.target) {
+      const rp = replay.current;
+      let flight: ReturnType<typeof at> | null = null;
+      let progress = 0;
+      if (rp) {
+        if (rp.startedAt < 0) rp.startedAt = performance.now(); // clock starts on the first frame
+        const elapsed = performance.now() - rp.startedAt;
+        progress = reduce ? 1 : Math.min(1, elapsed / rp.duration);
+        flight = at(rp, progress);
+        // The camera glides to keep the plane in the middle.
+        const tgt: [number, number] = [-flight.pos[0], Math.max(-70, Math.min(70, -flight.pos[1]))];
+        let dx = tgt[0] - v.rot[0];
+        dx = ((dx + 540) % 360) - 180;
+        v.rot = [v.rot[0] + dx * 0.1, v.rot[1] + (tgt[1] - v.rot[1]) * 0.1];
+        if (progress >= 1) {
+          rp.holdUntil ??= performance.now() + 1800;
+          if (performance.now() > rp.holdUntil) { replay.current = null; setReplaying(null); v.spinning = !reduce; }
+        }
+      } else if (v.target) {
         v.rot = [v.rot[0] + (v.target[0] - v.rot[0]) * 0.08, v.rot[1] + (v.target[1] - v.rot[1]) * 0.08];
         if (Math.abs(v.target[0] - v.rot[0]) < 0.05 && Math.abs(v.target[1] - v.rot[1]) < 0.05) v.target = null;
       } else if (v.spinning && !v.dragging) {
@@ -110,21 +189,44 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
         const on = t.id === active;
         const dim = active && !on;
         ctx.globalAlpha = dim ? 0.18 : t.past && !on ? 0.5 : 1;
-        ctx.beginPath(); path(lineOf(t));
-        ctx.strokeStyle = t.color; ctx.lineWidth = on ? 3.2 : 2; ctx.lineCap = 'round'; ctx.stroke();
+        const replayingThis = !!rp && rp.id === t.id;
+        ctx.beginPath();
+        if (replayingThis && flight) {
+          // faint full route, bright part already flown
+          path(lineOf(t)); ctx.strokeStyle = t.color; ctx.globalAlpha = 0.25; ctx.lineWidth = 2; ctx.stroke();
+          ctx.globalAlpha = 1; ctx.beginPath();
+          path({ type: 'LineString', coordinates: flight.upTo });
+          ctx.strokeStyle = t.color; ctx.lineWidth = 3.6; ctx.lineCap = 'round'; ctx.stroke();
+        } else {
+          path(lineOf(t));
+          ctx.strokeStyle = t.color; ctx.lineWidth = on ? 3.2 : 2; ctx.lineCap = 'round'; ctx.stroke();
+        }
+        const reached = (p: GlobePoint) => replayingThis && rp!.stops.some((s) => s.name === p.name && s.pos[0] === p.lng && s.pos[1] === p.lat && s.u <= progress);
         for (const p of dedupe(t.points)) {
           const xy = proj(lonLat(p));
           if (!xy || geoDistance(lonLat(p), [-v.rot[0], -v.rot[1]]) > Math.PI / 2) continue;
           ctx.beginPath(); ctx.arc(xy[0], xy[1], on ? 4.5 : 3.2, 0, Math.PI * 2);
           ctx.fillStyle = '#fff'; ctx.fill();
           ctx.lineWidth = 2; ctx.strokeStyle = t.color; ctx.stroke();
-          if (on) {
+          if (on && (!replayingThis || reached(p))) {
             ctx.font = '600 11px Inter, system-ui, sans-serif';
             ctx.fillStyle = '#1f2937'; ctx.textAlign = 'center';
             ctx.fillText(p.name, xy[0], xy[1] - 9);
           }
         }
         ctx.globalAlpha = 1;
+      }
+      // the plane
+      if (rp && flight && geoDistance(flight.pos, [-v.rot[0], -v.rot[1]]) < Math.PI / 2) {
+        const a = proj(flight.pos); const b = proj(flight.ahead);
+        if (a && b) {
+          const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+          ctx.save(); ctx.translate(a[0], a[1]); ctx.rotate(ang);
+          ctx.fillStyle = '#fff'; ctx.strokeStyle = '#dc2626'; ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(11, 0); ctx.lineTo(-3, -3); ctx.lineTo(-4, -10); ctx.lineTo(-7, -10); ctx.lineTo(-6, -2.5); ctx.lineTo(-10, -1.8); ctx.lineTo(-11, -4); ctx.lineTo(-13, -4); ctx.lineTo(-13, 4); ctx.lineTo(-11, 4); ctx.lineTo(-10, 1.8); ctx.lineTo(-6, 2.5); ctx.lineTo(-7, 10); ctx.lineTo(-4, 10); ctx.lineTo(-3, 3);
+          ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
+        }
       }
       // edge shading
       ctx.beginPath(); path({ type: 'Sphere' }); ctx.strokeStyle = 'rgba(37,87,214,0.25)'; ctx.lineWidth = 1; ctx.stroke();
@@ -167,6 +269,7 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
       el.setPointerCapture(e.pointerId);
       last = pos(e); moved = 0;
       view.current.dragging = true; view.current.target = null;
+      if (replay.current) { replay.current = null; setReplaying(null); }
     };
     const move = (e: PointerEvent) => {
       const p = pos(e);
@@ -216,20 +319,21 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
             className="block w-full cursor-grab touch-none select-none"
             role="img"
             aria-label="Globe showing the routes of your trips. Drag to rotate, scroll to zoom, click a route to open it."
-            onPointerLeave={() => { if (!view.current.dragging) { setHoverBoth(null); view.current.spinning = true; } }}
+            onPointerLeave={() => { if (!view.current.dragging && !replay.current) { setHoverBoth(null); view.current.spinning = !reduceMotion.current; } }}
           />
         </div>
         <ul className="space-y-1">
           {trips.map((t) => (
             <li key={t.id}>
+              <div className="flex items-center gap-1">
               <button
                 type="button"
                 onMouseEnter={() => { setHoverBoth(t.id); focus(t); }}
-                onMouseLeave={() => { setHoverBoth(null); view.current.spinning = true; }}
+                onMouseLeave={() => { if (replay.current) return; setHoverBoth(null); view.current.spinning = !reduceMotion.current; }}
                 onFocus={() => { setHoverBoth(t.id); focus(t); }}
                 onBlur={() => setHoverBoth(null)}
                 onClick={() => router.push(`/trips/${t.id}`)}
-                className={['flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors', hover === t.id ? 'bg-gray-100 dark:bg-gray-800' : 'hover:bg-gray-50 dark:hover:bg-gray-800/60'].join(' ')}
+                className={['flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors', hover === t.id ? 'bg-gray-100 dark:bg-gray-800' : 'hover:bg-gray-50 dark:hover:bg-gray-800/60'].join(' ')}
               >
                 <span className="h-2.5 w-6 shrink-0 rounded-full" style={{ background: t.color, opacity: t.past ? 0.5 : 1 }} />
                 <span className="min-w-0">
@@ -237,11 +341,22 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
                   <span className="block font-mono text-[10px] uppercase tracking-wider text-gray-400">{t.dates}</span>
                 </span>
               </button>
+              <button
+                type="button"
+                onClick={() => (replaying === t.id ? stopReplay() : startReplay(t))}
+                disabled={dedupe(t.points).length < 2}
+                aria-label={replaying === t.id ? `Stop replay of ${t.name}` : `Replay ${t.name}`}
+                title={replaying === t.id ? 'Stop' : 'Replay this trip'}
+                className="shrink-0 rounded-full border border-gray-200 p-1.5 text-blue-700 transition-colors hover:bg-blue-50 disabled:opacity-30 dark:border-gray-700"
+              >
+                {replaying === t.id ? <Square size={12} fill="currentColor" /> : <Play size={12} fill="currentColor" />}
+              </button>
+              </div>
             </li>
           ))}
         </ul>
       </div>
-      <p className="mt-2 text-center font-mono text-[10px] uppercase tracking-[0.14em] text-gray-400">Drag to spin · scroll to zoom · click a route to open</p>
+      <p className="mt-2 text-center font-mono text-[10px] uppercase tracking-[0.14em] text-gray-400">Drag to spin · scroll to zoom · click a route to open · ▶ replays a trip</p>
     </div>
   );
 }
