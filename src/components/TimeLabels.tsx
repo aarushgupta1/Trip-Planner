@@ -2,6 +2,7 @@ import {
   GRID_START_HOUR,
   GRID_END_HOUR,
   PIXELS_PER_HOUR,
+  LODGING_BAR_PX,
   formatHour,
 } from '@/lib/timeUtils';
 import { HourlyPoint, weatherCodeInfo } from '@/lib/weather';
@@ -13,13 +14,15 @@ export default function TimeLabels({ widthPx = 64, hourly = null }: { widthPx?: 
     { length: GRID_END_HOUR - GRID_START_HOUR },
     (_, i) => GRID_START_HOUR + i
   );
-  const totalHeight = (GRID_END_HOUR - GRID_START_HOUR) * PIXELS_PER_HOUR;
+  // Same strips above and below as each day column, so the hours line up.
+  const totalHeight = (GRID_END_HOUR - GRID_START_HOUR) * PIXELS_PER_HOUR + 2 * LODGING_BAR_PX;
 
   return (
     <div
       className="shrink-0 border-r border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 transition-[width] duration-200"
       style={{ height: totalHeight, width: widthPx }}
     >
+      <div style={{ height: LODGING_BAR_PX }} aria-hidden />
       {hours.map((hour, i) => {
         // The first row has no visible time label, so it gets no weather either.
         const point = i === 0 ? undefined : hourly?.find((p) => p.hour === hour);
@@ -50,6 +53,7 @@ export default function TimeLabels({ widthPx = 64, hourly = null }: { widthPx?: 
           </div>
         );
       })}
+      <div style={{ height: LODGING_BAR_PX }} aria-hidden />
     </div>
   );
 }

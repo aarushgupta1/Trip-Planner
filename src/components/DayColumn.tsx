@@ -2,10 +2,11 @@
 
 import { useState, useRef, useEffect } from 'react';
 import { useDroppable } from '@dnd-kit/core';
-import { Attraction } from '@/lib/types';
+import { Attraction, Hotel } from '@/lib/types';
 import {
   PIXELS_PER_HOUR,
   PIXELS_PER_MINUTE,
+  LODGING_BAR_PX,
   GRID_START_HOUR,
   GRID_END_HOUR,
   DEFAULT_DURATION_MINUTES,
@@ -17,7 +18,7 @@ import {
 } from '@/lib/timeUtils';
 import { TravelSegment, TravelMode, segmentMinutes, formatDistance, isEstimatedMode } from '@/lib/travel';
 import AttractionBlock from './AttractionBlock';
-import { Footprints, Bus, Car, TrainFront, ChevronDown, AlertTriangle } from 'lucide-react';
+import { Footprints, Bus, Car, TrainFront, ChevronDown, AlertTriangle, BedDouble } from 'lucide-react';
 
 const TRAVEL_MODE_ICON: Record<TravelMode, string> = {
   walk: '🚶',
@@ -131,7 +132,27 @@ function TimeSlot({ id, top }: { id: string; top: number }) {
   );
 }
 
+// A strip above/below the day's hours showing where you wake up / go to sleep.
+function LodgingBar({ hotel, kind, onClick }: { hotel: Hotel | null; kind: 'start' | 'end'; onClick?: (h: Hotel) => void }) {
+  if (!hotel) return <div style={{ height: LODGING_BAR_PX }} aria-hidden />;
+  return (
+    <button
+      type="button"
+      onClick={() => onClick?.(hotel)}
+      title={`${hotel.name} — ${kind === 'start' ? 'where you start the day' : 'where you end the day'}`}
+      className={['flex w-full items-center gap-1 bg-blue-50 px-1.5 text-left text-[10px] font-semibold text-blue-700 hover:bg-blue-100 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-900/50', kind === 'start' ? 'border-b border-blue-100 dark:border-blue-900' : 'border-t border-blue-100 dark:border-blue-900'].join(' ')}
+      style={{ height: LODGING_BAR_PX }}
+    >
+      <BedDouble size={11} className="shrink-0" aria-hidden />
+      <span className="truncate">{hotel.name}</span>
+    </button>
+  );
+}
+
 interface DayColumnProps {
+  startLodging?: Hotel | null;
+  endLodging?: Hotel | null;
+  onLodgingClick?: (hotel: Hotel) => void;
   date: string;
   attractions: Attraction[];
   onAttractionClick: (a: Attraction) => void;
@@ -147,7 +168,7 @@ interface DayColumnProps {
   dimmed?: boolean; // another day's hourly weather is showing
 }
 
-export default function DayColumn({ date, attractions, onAttractionClick, onTimeSlotClick, onAttractionResize, travelSegments, travelModes, onTravelModeChange, readOnly = false, nowMinutes = null, dimmed = false }: DayColumnProps) {
+export default function DayColumn({ startLodging = null, endLodging = null, onLodgingClick, date, attractions, onAttractionClick, onTimeSlotClick, onAttractionResize, travelSegments, travelModes, onTravelModeChange, readOnly = false, nowMinutes = null, dimmed = false }: DayColumnProps) {
   const timedAttractions = attractions
     .filter((a) => a.start_time)
     .sort((a, b) => a.start_time!.localeCompare(b.start_time!));
@@ -222,7 +243,8 @@ export default function DayColumn({ date, attractions, onAttractionClick, onTime
   };
 
   return (
-    <div className={['flex flex-col border-r border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 flex-1 min-w-0 transition-opacity duration-200', dimmed ? 'opacity-35' : ''].join(' ')} style={{ height: gridHeight }}>
+    <div className={['flex flex-col border-r border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 flex-1 min-w-0 transition-opacity duration-200', dimmed ? 'opacity-35' : ''].join(' ')} style={{ height: gridHeight + 2 * LODGING_BAR_PX }}>
+      <LodgingBar hotel={startLodging} kind="start" onClick={onLodgingClick} />
       <div className={['relative flex-shrink-0', readOnly ? 'cursor-default' : 'cursor-pointer'].join(' ')} style={{ height: gridHeight }} onClick={handleGridClick}>
         {Array.from({ length: GRID_END_HOUR - GRID_START_HOUR }, (_, i) =>
           i === 0 ? null : (
@@ -306,6 +328,7 @@ export default function DayColumn({ date, attractions, onAttractionClick, onTime
           );
         })}
       </div>
+      <LodgingBar hotel={endLodging} kind="end" onClick={onLodgingClick} />
     </div>
   );
 }

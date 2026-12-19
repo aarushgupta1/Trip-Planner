@@ -14,7 +14,7 @@ import {
 } from '@dnd-kit/core';
 import { useState, useTransition, useEffect, useRef, useMemo } from 'react';
 import { Attraction, DayNote, Hotel } from '@/lib/types';
-import { formatDate, timeAgo, formatTimeInZone, lodgingsForDay } from '@/lib/utils';
+import { formatDate, timeAgo, formatTimeInZone, lodgingsForDay, dayLodgingEnds } from '@/lib/utils';
 import { getEditorName } from '@/lib/editorName';
 import { cityKey } from '@/lib/trip';
 import { useTrip } from './TripProvider';
@@ -1189,10 +1189,15 @@ export default function CalendarBoard({
             {/* Anytime-zone spacer in time-label column + scrollable grid */}
             <div ref={scrollRef} className="flex flex-1 overflow-y-auto overflow-x-hidden">
               <TimeLabels widthPx={labelWidthPx} hourly={hourlyShown ? (activeHourly?.hours ?? null) : null} />
-              {visibleDates.map((date) => (
+              {visibleDates.map((date) => {
+                const ends = dayLodgingEnds(hotels, date);
+                return (
                 <DayColumn
                   key={date}
                   date={date}
+                  startLodging={ends.start}
+                  endLodging={ends.end}
+                  onLodgingClick={(hotel) => setHotelModalState({ mode: 'edit', hotel })}
                   attractions={scheduledByDate[date] ?? []}
                   onAttractionClick={setEditingAttraction}
                   onTimeSlotClick={(d, t) => setCreateSlot({ date: d, time: t })}
@@ -1204,7 +1209,8 @@ export default function CalendarBoard({
                   nowMinutes={date === now?.date ? now.minutes : null}
                   dimmed={hourlyVisible && hourlyDate !== date}
                 />
-              ))}
+                );
+              })}
             </div>
           </div>
         </div>

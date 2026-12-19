@@ -40,6 +40,20 @@ export function lodgingsForDay(hotels: Hotel[], date: string): { hotel: Hotel; r
   return today.map((hotel, i) => ({ hotel, role: i === 0 ? ('start' as const) : i === today.length - 1 ? ('end' as const) : ('stay' as const) }));
 }
 
+// The lodging shown at the very start and very end of a day's calendar. With
+// one lodging, you wake up there unless it's check-in day and sleep there
+// unless it's check-out day. On a changeover day the first lodging starts the
+// day and the last one ends it.
+export function dayLodgingEnds(hotels: Hotel[], date: string): { start: Hotel | null; end: Hotel | null } {
+  const list = lodgingsForDay(hotels, date);
+  if (list.length === 0) return { start: null, end: null };
+  if (list.length === 1) {
+    const h = list[0].hotel;
+    return { start: h.check_in === date ? null : h, end: h.check_out === date ? null : h };
+  }
+  return { start: list[0].hotel, end: list[list.length - 1].hotel };
+}
+
 export const CATEGORY_COLORS: Record<Category, { bg: string; text: string; border: string; dot: string }> = {
   museum: {
     bg: 'bg-blue-50 dark:bg-blue-950',

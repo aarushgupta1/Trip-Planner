@@ -328,7 +328,7 @@ export default function HotelModal({ hotel, onClose, onSaved, onDeleted }: Hotel
                   
                   className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline disabled:opacity-50 disabled:no-underline"
                 >
-                  Reset to check-in/check-out
+                  Set to check-in/check-out
                 </button>
               )}
             </div>
