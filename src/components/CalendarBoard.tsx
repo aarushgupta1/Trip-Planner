@@ -59,7 +59,7 @@ import type { GuideSuggestion } from '@/lib/guide';
 import NotificationsMenu from './NotificationsMenu';
 import FlightPathIcon from './FlightPathIcon';
 import TimeLabels from './TimeLabels';
-import { Pencil, PanelLeftOpen, WifiOff, CalendarDays, ArrowRight, Clock, Luggage, Camera, Plane, Map as MapIcon } from 'lucide-react';
+import { Pencil, PanelLeftOpen, WifiOff, CalendarDays, ArrowRight, ChevronDown, Clock, Luggage, Camera, Plane, Map as MapIcon } from 'lucide-react';
 
 // Leaflet touches `window`/`document` at import time, so it can only ever
 // load on the client — ssr: false keeps it (and its CSS) out of the server
@@ -74,6 +74,50 @@ function pageForDate(dates: string[], date: string, daysPerPage: number): number
 
 function hourlyKindShort(kind: DayWeather['kind']): string {
   return kind === 'forecast' ? 'Forecast' : kind === 'observed' ? 'Recorded' : 'Historical';
+}
+
+// Picks which city's hourly weather to show. A custom menu rather than a native
+// <select>, which phones draw at 16px, far too big for the narrow time column.
+function HourlyCityPicker({ value, options, onChange }: { value: string; options: { key: string; name: string }[]; onChange: (key: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: Event) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener('pointerdown', close);
+    return () => document.removeEventListener('pointerdown', close);
+  }, [open]);
+  const current = options.find((o) => o.key === value) ?? options[0];
+  return (
+    <div ref={ref} className="relative w-full px-1">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label="Which city's hourly weather"
+        className="flex w-full items-center justify-center gap-0.5 rounded-full bg-blue-50 px-1.5 py-0.5 text-[9px] font-semibold leading-tight text-blue-700 dark:bg-blue-950/40 dark:text-blue-300"
+      >
+        <span className="truncate">{current?.name}</span>
+        <ChevronDown size={9} className={['shrink-0 transition-transform', open ? 'rotate-180' : ''].join(' ')} />
+      </button>
+      {open && (
+        <ul role="listbox" className="absolute left-1 top-full z-30 mt-1 min-w-[9rem] max-w-[14rem] rounded-lg border border-gray-200 bg-white py-1 text-left shadow-lg dark:border-gray-700 dark:bg-gray-900">
+          {options.map((o) => (
+            <li key={o.key} role="option" aria-selected={o.key === value}>
+              <button
+                type="button"
+                onClick={() => { onChange(o.key); setOpen(false); }}
+                className={['w-full truncate px-2.5 py-1.5 text-left text-[11px] font-medium hover:bg-gray-50 dark:hover:bg-gray-800', o.key === value ? 'text-blue-700 dark:text-blue-300' : 'text-gray-700 dark:text-gray-200'].join(' ')}
+              >
+                {o.name}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
 }
 
 // Your start or end city on the first/last day, with its high/low whenever
@@ -1067,16 +1111,11 @@ export default function CalendarBoard({
                   <>
                     {hourly.length > 1 ? (
                       // More than one place that day: switch between them here.
-                      <select
+                      <HourlyCityPicker
                         value={activeHourly.city}
-                        onChange={(e) => setHourlyCity(e.target.value)}
-                        aria-label="Which city's hourly weather"
-                        className="w-[92%] truncate rounded border border-blue-200 bg-white px-0.5 py-0.5 text-[9px] font-semibold text-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-500 dark:border-blue-800 dark:bg-gray-900 dark:text-blue-400"
-                      >
-                        {hourly.map((h) => (
-                          <option key={h.city} value={h.city}>{h.cityName}</option>
-                        ))}
-                      </select>
+                        options={hourly.map((h) => ({ key: h.city, name: h.cityName }))}
+                        onChange={setHourlyCity}
+                      />
                     ) : (
                       <span className="max-w-full truncate px-1 text-[9px] font-semibold text-blue-600 dark:text-blue-400">{activeHourly.cityName}</span>
                     )}
