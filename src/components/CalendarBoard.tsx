@@ -76,29 +76,20 @@ function hourlyKindShort(kind: DayWeather['kind']): string {
   return kind === 'forecast' ? 'Forecast' : kind === 'observed' ? 'Recorded' : 'Historical';
 }
 
-// Your start or end city on the first/last day. When there's a forecast for it,
-// tapping the chip shows or hides that city's weather.
+// Your start or end city on the first/last day, with its high/low whenever
+// there's a forecast or recording for it.
 function HomeChip({ name, weather, label, arriving = false }: { name: string; weather: DayWeather | null; label: string; arriving?: boolean }) {
-  const [open, setOpen] = useState(false);
   const info = weather ? weatherCodeInfo(weather.code) : null;
   return (
     <div className="mt-1 flex flex-col items-center gap-0.5">
-      <button
-        type="button"
-        disabled={!weather}
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={weather ? open : undefined}
-        title={weather ? `${label}. ${open ? 'Hide' : 'Show'} the weather there` : label}
-        className={[
-          'inline-flex items-center gap-1 rounded-full border border-dashed border-gray-300 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-gray-500 dark:border-gray-600 dark:text-gray-400',
-          weather ? 'cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-800' : 'cursor-default',
-        ].join(' ')}
+      <div
+        className="inline-flex items-center gap-1 rounded-full border border-dashed border-gray-300 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-gray-500 dark:border-gray-600 dark:text-gray-400"
+        title={label}
       >
         <Plane size={9} className={['shrink-0', arriving ? 'rotate-90' : ''].join(' ')} />
         {name}
-        {weather && <span aria-hidden className="text-[10px] leading-none">{open ? '▴' : '☁'}</span>}
-      </button>
-      {weather && open && info && (
+      </div>
+      {weather && info && (
         <div className="flex items-center justify-center gap-1 text-[10px] text-gray-500 dark:text-gray-400" title={`${info.label} — ${name} (${weatherKindLabel(weather.kind)})`}>
           <span>{info.icon}</span>
           <span className="font-medium">{weather.high}°</span>
@@ -156,6 +147,13 @@ function DayHeader({
   // Only real forecasts and recorded weather are shown. A day too far out for
   // a forecast shows no temperature rather than a historical average.
   const shownWeather = weather?.filter((w) => w.kind !== 'typical');
+  // Who hourly weather can be shown for on this day: your start city (first
+  // day), the trip's cities, then your end city (last day).
+  const hourlyOptions: { key: string; name: string; dot: string }[] = [
+    ...(fromCity && homeWeather?.start ? [{ key: 'home:start', name: `${fromCity} (start)`, dot: 'bg-gray-400' }] : []),
+    ...(shownWeather && shownWeather.length > 0 ? cities.map((c) => ({ key: cityKey(c), name: c.name, dot: cityColor(c).dot })) : []),
+    ...(toCity && homeWeather?.end ? [{ key: 'home:end', name: `${toCity} (end)`, dot: 'bg-gray-400' }] : []),
+  ];
   // A city's name is only spelled out where its stay begins; later days of
   // the same stay, including the first day on a later page, just carry its
   // colour dot, so the same place isn't repeated.
@@ -226,13 +224,13 @@ function DayHeader({
           })}
         </div>
         {toCity && <HomeChip name={toCity} weather={homeWeather?.end ?? null} label={`You travel home to ${toCity}`} arriving />}
-        {shownWeather && shownWeather.length > 0 && (
+        {hourlyOptions.length > 0 && (
           <div ref={chooserRef} className="relative mt-1 inline-block">
             <button
               onClick={() => {
                 if (hourlyActive) onOpenHourly(); // turns it off
-                else if (cities.length > 1) setChoosingCity((o) => !o);
-                else onOpenHourly(cities[0] ? cityKey(cities[0]) : undefined);
+                else if (hourlyOptions.length > 1) setChoosingCity((o) => !o);
+                else onOpenHourly(hourlyOptions[0]?.key);
               }}
               className={[
                 'inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[9px] font-semibold transition-colors',
@@ -242,7 +240,7 @@ function DayHeader({
               ].join(' ')}
               title={hourlyActive ? 'Hide the hourly weather' : 'See the weather hour by hour'}
               aria-pressed={hourlyActive}
-              aria-haspopup={cities.length > 1 && !hourlyActive ? 'menu' : undefined}
+              aria-haspopup={hourlyOptions.length > 1 && !hourlyActive ? 'menu' : undefined}
             >
               <Clock size={9} />
               {hourlyLoading ? 'Loading…' : hourlyActive ? 'Hide hourly weather' : 'Hourly weather'}
@@ -255,18 +253,18 @@ function DayHeader({
                 <p className="px-2.5 pb-1 pt-0.5 text-[9px] font-semibold uppercase tracking-wide text-gray-400 dark:text-gray-500">
                   Hourly weather for
                 </p>
-                {cities.map((city) => (
+                {hourlyOptions.map((opt) => (
                   <button
-                    key={cityKey(city)}
+                    key={opt.key}
                     role="menuitem"
                     onClick={() => {
                       setChoosingCity(false);
-                      onOpenHourly(cityKey(city));
+                      onOpenHourly(opt.key);
                     }}
                     className="flex w-full items-center gap-1.5 px-2.5 py-1.5 text-left text-[11px] font-medium text-gray-700 hover:bg-gray-50 dark:text-gray-200 dark:hover:bg-gray-800"
                   >
-                    <span className={['h-1.5 w-1.5 shrink-0 rounded-full', cityColor(city).dot].join(' ')} />
-                    <span className="truncate">{city.name}</span>
+                    <span className={['h-1.5 w-1.5 shrink-0 rounded-full', opt.dot].join(' ')} />
+                    <span className="truncate">{opt.name}</span>
                   </button>
                 ))}
               </div>
@@ -666,7 +664,7 @@ export default function CalendarBoard({
       .then((data) => {
         if (hourlyRequest.current !== date) return;
         if (data.length === 0) giveUp('No hourly weather is available for that day yet.');
-        else if (city && !data.some((d) => d.city === city)) giveUp(`No hourly weather is available for ${city.split('|')[0]} yet.`);
+        else if (city && !data.some((d) => d.city === city)) giveUp(`No hourly weather is available for ${city.startsWith('home:') ? 'that place' : city.split('|')[0]} yet.`);
         else setHourly(data);
       })
       .catch(() => giveUp("Couldn't load the hourly weather — try again in a moment."));

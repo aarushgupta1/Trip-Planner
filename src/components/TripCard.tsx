@@ -279,20 +279,20 @@ export default function TripCard({
           </div>
 
           {/* route */}
-          <div className="mt-4 flex items-start">
+          <div className="mt-4 flex flex-wrap items-start gap-y-3 sm:flex-nowrap">
             {shown.map((stop, i) => (
               <div key={`${stop.name}-${i}`} className="contents">
                 {i > 0 && (
-                  <div className="mx-3 mt-[10px] flex min-w-4 flex-1 flex-col" aria-hidden>
+                  <div className="mx-2 mt-[10px] flex w-6 flex-none flex-col sm:mx-3 sm:w-auto sm:min-w-4 sm:flex-1" aria-hidden>
                     <div className="ticket-route" />
                     {hidden > 0 && i === middle.length - (homeStop ? 0 : 1) && (
-                      <span className="mt-1 text-center text-[10px] text-[var(--muted)]">+{hidden} more</span>
+                      <span className="mt-1 -mx-3 whitespace-nowrap text-center text-[10px] text-[var(--muted)]">+{hidden} more</span>
                     )}
                   </div>
                 )}
                 <div className="min-w-0">
                   <div className="font-mono text-2xl sm:text-[26px] font-medium leading-none tracking-[0.02em] text-[var(--accent)]">{cityCode(stop.name)}</div>
-                  <div className="mt-1 max-w-[7.5rem] truncate text-[11px] text-[var(--muted)]">{stop.name}</div>
+                  <div className="mt-1 max-w-[6.5rem] break-words text-[11px] leading-tight text-[var(--muted)] line-clamp-2 sm:max-w-[7.5rem] sm:truncate sm:line-clamp-none" title={stop.name}>{stop.name}</div>
                 </div>
               </div>
             ))}

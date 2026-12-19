@@ -56,5 +56,24 @@ export async function getDayHourly(tripId: string, date: string): Promise<Hourly
   const trip = await getTrip(tripId); // null if it isn't yours — RLS
   if (!trip || date < trip.start_date || date > trip.end_date) return [];
   const results = await Promise.all(getCitiesForDate(trip.cities, date).map((c) => getHourlyWeather(c, date).catch(() => null)));
-  return results.filter((r): r is HourlyWeather => r !== null);
+  const out = results.filter((r): r is HourlyWeather => r !== null);
+
+  // Your own start city on the first day and end city on the last, when there
+  // is a real forecast or recording for it.
+  const o = trip.my_origin;
+  if (o) {
+    const asCity = (p: TripPlace): TripCity => ({ id: 'home', name: p.name, country: p.country, country_code: p.country_code, lat: p.lat, lng: p.lng, timezone: p.timezone, start_date: date, end_date: date, position: 0 });
+    const home: { key: string; place: TripPlace; label: string }[] = [];
+    if (date === trip.start_date) home.push({ key: 'home:start', place: o, label: 'start' });
+    if (date === trip.end_date) home.push({ key: 'home:end', place: o.end ?? o, label: 'end' });
+    const extra = await Promise.all(
+      home.map(async (h) => {
+        const r = await getHourlyWeather(asCity(h.place), date).catch(() => null);
+        return r && r.kind !== 'typical' ? { ...r, city: h.key, cityName: `${h.place.name} (${h.label})` } : null;
+      })
+    );
+    const [start, end] = [extra.find((e) => e?.city === 'home:start'), extra.find((e) => e?.city === 'home:end')];
+    return [...(start ? [start] : []), ...out, ...(end ? [end] : [])];
+  }
+  return out;
 }
