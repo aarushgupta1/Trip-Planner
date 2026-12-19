@@ -289,13 +289,54 @@ export default function MemoriesPanel({ tripId, onClose }: { tripId: string; onC
           <h2 className="text-sm font-bold text-gray-900 dark:text-gray-100">Memories</h2>
           {photos && <span className="text-xs text-gray-400 dark:text-gray-500">{all.length}/{MAX_PHOTOS_PER_TRIP} photos</span>}
         </div>
+        <div className="flex items-center gap-1">
+          {all.length > 0 && (
+            <button
+              type="button"
+              onClick={() => void toggleLink()}
+              aria-expanded={linkOpen}
+              className={['inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-semibold transition-colors', linkOpen ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300' : 'text-blue-700 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-950/40'].join(' ')}
+            >
+              <Link2 size={13} /> Share album
+            </button>
+          )}
         <button onClick={onClose} aria-label="Close memories" className="rounded-lg p-1 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200">
           <X size={18} />
         </button>
+        </div>
       </div>
 
       <div className="relative min-h-0 flex-1">
       <div className="h-full overflow-y-auto">
+        {all.length > 0 && linkOpen && (
+          <div className="border-b border-gray-100 px-4 py-3 dark:border-gray-800">
+            {linkOpen && (
+              <div className="rounded-xl border border-gray-200 bg-gray-50 p-3 text-xs dark:border-gray-700 dark:bg-gray-800">
+                {link === null ? (
+                  <p className="text-gray-400">Loading…</p>
+                ) : link.token ? (
+                  <>
+                    <p className="mb-2 text-gray-500 dark:text-gray-400">Anyone with this link can view the photos (not their locations), without an account.</p>
+                    <div className="flex gap-2">
+                      <input readOnly value={albumUrl} onFocus={(e) => e.currentTarget.select()} aria-label="Album link" className="min-w-0 flex-1 rounded-lg border border-gray-200 bg-white px-2 py-1.5 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100" />
+                      <button type="button" onClick={() => void copyLink()} className="rounded-lg bg-blue-600 px-3 font-semibold text-white hover:bg-blue-700">{copied ? 'Copied' : 'Copy'}</button>
+                    </div>
+                    {link.isOwner && (
+                      <button type="button" onClick={() => void turnOffLink()} className="mt-2 font-medium text-red-600 hover:underline dark:text-red-400">Turn off this link</button>
+                    )}
+                  </>
+                ) : link.isOwner ? (
+                  <>
+                    <p className="mb-2 text-gray-500 dark:text-gray-400">Make a link that lets anyone view this trip&apos;s photos (not their locations), without an account. You can turn it off any time.</p>
+                    <button type="button" onClick={() => void makeLink()} className="rounded-lg bg-blue-600 px-3 py-1.5 font-semibold text-white hover:bg-blue-700">Create link</button>
+                  </>
+                ) : (
+                  <p className="text-gray-500 dark:text-gray-400">There&apos;s no link yet. Only the trip owner can make one.</p>
+                )}
+              </div>
+            )}
+          </div>
+        )}
         {located.length > 0 && (
           <>
             <button
@@ -340,38 +381,6 @@ export default function MemoriesPanel({ tripId, onClose }: { tripId: string; onC
               <button type="button" disabled={placing} onClick={() => void placeByDate(guesses)} className="shrink-0 rounded-lg bg-amber-500 px-3 py-1.5 font-semibold text-white hover:bg-amber-600 disabled:opacity-50">
                 {placing ? 'Placing…' : 'Pin them'}
               </button>
-            )}
-          </div>
-        )}
-        {all.length > 0 && (
-          <div className="px-4 pb-3">
-            <button type="button" onClick={() => void toggleLink()} className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700 hover:underline dark:text-blue-400">
-              <Link2 size={13} /> Share the album
-            </button>
-            {linkOpen && (
-              <div className="mt-2 rounded-xl border border-gray-200 bg-gray-50 p-3 text-xs dark:border-gray-700 dark:bg-gray-800">
-                {link === null ? (
-                  <p className="text-gray-400">Loading…</p>
-                ) : link.token ? (
-                  <>
-                    <p className="mb-2 text-gray-500 dark:text-gray-400">Anyone with this link can view the photos (not their locations), without an account.</p>
-                    <div className="flex gap-2">
-                      <input readOnly value={albumUrl} onFocus={(e) => e.currentTarget.select()} aria-label="Album link" className="min-w-0 flex-1 rounded-lg border border-gray-200 bg-white px-2 py-1.5 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100" />
-                      <button type="button" onClick={() => void copyLink()} className="rounded-lg bg-blue-600 px-3 font-semibold text-white hover:bg-blue-700">{copied ? 'Copied' : 'Copy'}</button>
-                    </div>
-                    {link.isOwner && (
-                      <button type="button" onClick={() => void turnOffLink()} className="mt-2 font-medium text-red-600 hover:underline dark:text-red-400">Turn off this link</button>
-                    )}
-                  </>
-                ) : link.isOwner ? (
-                  <>
-                    <p className="mb-2 text-gray-500 dark:text-gray-400">Make a link that lets anyone view this trip&apos;s photos (not their locations), without an account. You can turn it off any time.</p>
-                    <button type="button" onClick={() => void makeLink()} className="rounded-lg bg-blue-600 px-3 py-1.5 font-semibold text-white hover:bg-blue-700">Create link</button>
-                  </>
-                ) : (
-                  <p className="text-gray-500 dark:text-gray-400">There&apos;s no link yet. Only the trip owner can make one.</p>
-                )}
-              </div>
             )}
           </div>
         )}
