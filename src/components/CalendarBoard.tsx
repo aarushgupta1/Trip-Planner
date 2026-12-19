@@ -54,6 +54,7 @@ import GuidePanel from './GuidePanel';
 import AeroPlaneIcon from './AeroPlaneIcon';
 import PackingPanel from './PackingPanel';
 import MemoriesPanel from './MemoriesPanel';
+import { getUnseenPhotoCount, markPhotosSeen } from '@/app/photos/actions';
 import SlideIn from './SlideIn';
 import type { GuideSuggestion } from '@/lib/guide';
 import NotificationsMenu from './NotificationsMenu';
@@ -447,6 +448,10 @@ export default function CalendarBoard({
   const [showGuide, setShowGuide] = useState(false);
   const [showPacking, setShowPacking] = useState(false);
   const [showMemories, setShowMemories] = useState(false);
+  // Photos other people added since you last opened Memories (the badge).
+  const [newPhotos, setNewPhotos] = useState(0);
+  const memoriesOpenRef = useRef(false);
+  useEffect(() => { memoriesOpenRef.current = showMemories; }, [showMemories]);
   // An event Aero suggested, opened in the normal add-event form for review.
   const [guideSuggestion, setGuideSuggestion] = useState<GuideSuggestion | null>(null);
   const [colWidth, setColWidth] = useState(200);
@@ -468,6 +473,29 @@ export default function CalendarBoard({
   const [, startTransition] = useTransition();
   const isOnline = useOnlineStatus();
   const { trip, dates: TRIP_DATES, nextDate, homeShiftMinutes } = useTrip();
+  // Load the count, keep it current as others add photos, and clear it once you open Memories.
+  useEffect(() => {
+    getUnseenPhotoCount(trip.id).then(setNewPhotos).catch(() => {});
+    const client = getSupabaseClient();
+    if (!client) return;
+    const channel = client
+      .channel(`photo-badge-${trip.id}`)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'trip_photos', filter: `trip_id=eq.${trip.id}` }, (payload: { new: { created_by?: string } }) => {
+        if (payload.new.created_by === currentUserId) return;
+        if (memoriesOpenRef.current) markPhotosSeen(trip.id).catch(() => {});
+        else setNewPhotos((n) => n + 1);
+      })
+      .subscribe();
+    return () => { client.removeChannel(channel); };
+  }, [trip.id, currentUserId]);
+  useEffect(() => {
+    if (showMemories) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setNewPhotos(0);
+      markPhotosSeen(trip.id).catch(() => {});
+    }
+  }, [showMemories, trip.id]);
+
   const sync = useOfflineTrip({ tripId: trip.id, attractions, hotels, dayNotes, setAttractions, setHotels, setDayNotes });
   const now = useNowInZone(trip.timezone);
   const [lastSynced, setLastSynced] = useState<number | null>(null);
@@ -979,8 +1007,17 @@ export default function CalendarBoard({
                   <Camera size={16} className="text-blue-600" />
                   Memories
                 </button>
-                <span className="memory-dot" style={{ width: 15, height: 15, left: 16, bottom: -18 }} aria-hidden />
-                <span className="memory-dot" style={{ width: 10, height: 10, left: 7, bottom: -32 }} aria-hidden />
+                {newPhotos > 0 && (
+                  <span
+                    className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-white bg-red-600 px-1 text-[10px] font-bold leading-none text-white"
+                    role="status"
+                    aria-label={`${newPhotos} new ${newPhotos === 1 ? 'photo' : 'photos'}`}
+                  >
+                    {newPhotos > 9 ? '9+' : newPhotos}
+                  </span>
+                )}
+                <span className="memory-dot" style={{ width: 13, height: 13, left: 12, bottom: -17 }} aria-hidden />
+                <span className="memory-dot" style={{ width: 9, height: 9, left: 3, bottom: -28 }} aria-hidden />
               </div>
               <SyncStatus sync={sync} isOnline={isOnline} />
             </div>

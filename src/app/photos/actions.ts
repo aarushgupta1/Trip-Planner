@@ -120,3 +120,26 @@ export async function revokeAlbumLink(tripId: string): Promise<{ ok: true } | { 
   if (error) return { error: error.message };
   return { ok: true };
 }
+
+// ---- "new photos" count on the Memories button ----
+
+// Photos other people added since you last opened Memories for this trip
+// (everyone else's photos, if you've never opened it).
+export async function getUnseenPhotoCount(tripId: string): Promise<number> {
+  if (!isSupabaseConfigured()) return 0;
+  const user = await getCurrentUser();
+  if (!user) return 0;
+  const supabase = await createSupabaseServer();
+  const { data: seen } = await supabase.from('trip_photo_seen').select('seen_at').eq('trip_id', tripId).maybeSingle();
+  let q = supabase.from('trip_photos').select('id', { count: 'exact', head: true }).eq('trip_id', tripId).neq('created_by', user.id);
+  if (seen?.seen_at) q = q.gt('created_at', seen.seen_at as string);
+  const { count } = await q;
+  return count ?? 0;
+}
+
+export async function markPhotosSeen(tripId: string): Promise<void> {
+  const user = await getCurrentUser();
+  if (!user) return;
+  const supabase = await createSupabaseServer();
+  await supabase.from('trip_photo_seen').upsert({ trip_id: tripId, user_id: user.id, seen_at: new Date().toISOString() });
+}

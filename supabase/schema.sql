@@ -924,3 +924,20 @@ grant usage, select on all sequences in schema public to authenticated, service_
 alter default privileges in schema public grant select, insert, update, delete on tables to authenticated;
 alter default privileges in schema public grant all on tables to service_role;
 alter default privileges in schema public grant usage, select on sequences to authenticated, service_role;
+
+-- When each person last looked at a trip's photos, so the Memories button can
+-- show how many new ones other people have added since.
+create table if not exists trip_photo_seen (
+  trip_id uuid not null references trips(id) on delete cascade,
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  seen_at timestamptz not null default now(),
+  primary key (trip_id, user_id)
+);
+alter table trip_photo_seen enable row level security;
+drop policy if exists "own_photo_seen" on trip_photo_seen;
+create policy "own_photo_seen" on trip_photo_seen for all to authenticated
+  using (user_id = auth.uid() and public.is_trip_member(trip_id))
+  with check (user_id = auth.uid() and public.is_trip_member(trip_id));
+-- Needed because the grants block above ran before this table existed.
+grant select, insert, update, delete on trip_photo_seen to authenticated;
+grant all on trip_photo_seen to service_role;
