@@ -911,3 +911,16 @@ drop policy if exists "own_photos_update" on trip_photos;
 create policy "own_photos_update" on trip_photos for update to authenticated
   using (created_by = auth.uid())
   with check (created_by = auth.uid() and public.is_trip_member(trip_id));
+
+-- Table permissions for the API roles. Older Supabase projects gave these out
+-- automatically; newer ones don't, which shows up as "permission denied for
+-- table …". Every table above has Row Level Security turned on, so these grants
+-- only let signed-in people *attempt* a query — the policies still decide which
+-- rows they can see or change. (Signed-out visitors get no table access.)
+grant usage on schema public to anon, authenticated, service_role;
+grant select, insert, update, delete on all tables in schema public to authenticated;
+grant all on all tables in schema public to service_role;
+grant usage, select on all sequences in schema public to authenticated, service_role;
+alter default privileges in schema public grant select, insert, update, delete on tables to authenticated;
+alter default privileges in schema public grant all on tables to service_role;
+alter default privileges in schema public grant usage, select on sequences to authenticated, service_role;
