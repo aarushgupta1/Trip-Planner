@@ -394,7 +394,7 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
           </div>
           <canvas
             ref={canvas}
-            className="block w-full cursor-grab touch-pan-y select-none"
+            className="block w-full cursor-grab touch-none select-none"
             role="img"
             aria-label="Globe showing the routes of your trips. Drag to rotate, pinch or use the zoom buttons to zoom, click a route to open it."
             onPointerLeave={() => { if (!view.current.dragging && !replay.current) { setHoverBoth(null); view.current.spinning = !reduceMotion.current; } }}
