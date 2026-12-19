@@ -390,7 +390,7 @@ export default function MemoriesPanel({ tripId, onClose }: { tripId: string; onC
           {photos === null ? (
             <p className="py-4 text-sm text-gray-400">Loading…</p>
           ) : all.length === 0 ? (
-            <p className="py-4 text-xs text-gray-400 dark:text-gray-500">No photos yet. Add some and they&apos;ll show up here and on the map for everyone on the trip.</p>
+            <p className="py-4 text-xs text-gray-400 dark:text-gray-500">No photos yet.</p>
           ) : (
             groups.map((g) => (
               <section key={g.day ?? 'none'} className="mb-4">
