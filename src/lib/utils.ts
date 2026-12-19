@@ -26,6 +26,20 @@ export function getHotelDates(hotel: Hotel): string[] {
   return datesInRange(hotel.check_in ?? '', hotel.check_out ?? '');
 }
 
+// Where you sleep on a given day. Normally one lodging. On a changeover day
+// (checking out of one place and into the next) there are two: the one you
+// were already staying at is where the day starts, the one you check into is
+// where it ends. Ordered by check-in, so the first is the start and the last
+// is the end; with only one, it counts as both.
+export type LodgingRole = 'start' | 'end' | 'stay';
+export function lodgingsForDay(hotels: Hotel[], date: string): { hotel: Hotel; role: LodgingRole }[] {
+  const today = hotels
+    .filter((h) => getHotelDates(h).includes(date))
+    .sort((a, b) => (a.check_in ?? '').localeCompare(b.check_in ?? '') || (a.check_out ?? '').localeCompare(b.check_out ?? '') || a.name.localeCompare(b.name));
+  if (today.length <= 1) return today.map((hotel) => ({ hotel, role: 'stay' as const }));
+  return today.map((hotel, i) => ({ hotel, role: i === 0 ? ('start' as const) : i === today.length - 1 ? ('end' as const) : ('stay' as const) }));
+}
+
 export const CATEGORY_COLORS: Record<Category, { bg: string; text: string; border: string; dot: string }> = {
   museum: {
     bg: 'bg-blue-50 dark:bg-blue-950',

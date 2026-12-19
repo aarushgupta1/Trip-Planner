@@ -5,6 +5,7 @@ import {
   formatDateFull,
   datesInRange,
   getHotelDates,
+  lodgingsForDay,
   distanceKm,
   getDirectionsUrl,
   shiftTime,
@@ -199,5 +200,26 @@ describe('formatDateRange', () => {
 
   it('handles a single-day trip', () => {
     expect(formatDateRange('2026-08-06', '2026-08-06')).toBe('Aug 6, 2026');
+  });
+});
+
+describe('lodgingsForDay', () => {
+  const a = makeHotel({ id: 'a', name: 'A', check_in: '2026-08-09', check_out: '2026-08-11' });
+  const b = makeHotel({ id: 'b', name: 'B', check_in: '2026-08-11', check_out: '2026-08-14' });
+
+  it('gives one lodging for an ordinary day', () => {
+    expect(lodgingsForDay([a, b], '2026-08-10')).toEqual([{ hotel: a, role: 'stay' }]);
+    expect(lodgingsForDay([a, b], '2026-08-13')).toEqual([{ hotel: b, role: 'stay' }]);
+  });
+
+  it('on a changeover day, starts at the first lodging and ends at the second', () => {
+    expect(lodgingsForDay([b, a], '2026-08-11')).toEqual([
+      { hotel: a, role: 'start' },
+      { hotel: b, role: 'end' },
+    ]);
+  });
+
+  it('returns nothing when no lodging covers the day', () => {
+    expect(lodgingsForDay([a, b], '2026-08-20')).toEqual([]);
   });
 });

@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from 'react';
 import { Attraction, Category, Hotel } from '@/lib/types';
-import { CATEGORY_LABELS, CATEGORY_ICONS, categoriesForTripType, formatDateFull, getMapsUrl, getDirectionsUrl, distanceKm, getHotelDates, timeAgo } from '@/lib/utils';
+import { CATEGORY_LABELS, CATEGORY_ICONS, categoriesForTripType, formatDateFull, getMapsUrl, getDirectionsUrl, distanceKm, lodgingsForDay, timeAgo } from '@/lib/utils';
 import { useTrip } from './TripProvider';
 import { removeTicketUrl } from '@/app/actions';
 import { updateAttractionOffline, deleteAttractionOffline } from '@/lib/offline/client';
@@ -76,7 +76,7 @@ export default function EditModal({ people, currentUserId, attraction, allAttrac
   // switch), so this shows one distance/directions line per match rather
   // than assuming a single "the" hotel.
   const hotelsToday = form.scheduled_date
-    ? hotels.filter((h) => getHotelDates(h).includes(form.scheduled_date))
+    ? lodgingsForDay(hotels, form.scheduled_date)
     : [];
   // Same "prefer the saved geocode, fall back to whatever's currently typed"
   // reasoning as mapsUrl above.
@@ -428,8 +428,9 @@ export default function EditModal({ people, currentUserId, attraction, allAttrac
               location to measure to. */}
           {hotelsToday.length > 0 && (destinationPoint.lat != null || destinationPoint.location) && (
             <div className="space-y-1.5">
-              {hotelsToday.map((hotel) => {
-                const directionsUrl = getDirectionsUrl(hotel, destinationPoint);
+              {hotelsToday.map(({ hotel, role }) => {
+                // Heading back to where you end the day goes the other way.
+                const directionsUrl = role === 'end' ? getDirectionsUrl(destinationPoint, hotel) : getDirectionsUrl(hotel, destinationPoint);
                 const dist =
                   hotel.lat != null && hotel.lng != null && destinationPoint.lat != null && destinationPoint.lng != null
                     ? distanceKm({ lat: hotel.lat, lng: hotel.lng }, { lat: destinationPoint.lat, lng: destinationPoint.lng })
@@ -443,8 +444,9 @@ export default function EditModal({ people, currentUserId, attraction, allAttrac
                       <BedDouble size={12} className="shrink-0" />
                       <span className="truncate">
                         {dist != null
-                          ? `≈ ${dist < 10 ? dist.toFixed(1) : Math.round(dist)} km from ${hotel.name}`
-                          : `From ${hotel.name}`}
+                          ? `≈ ${dist < 10 ? dist.toFixed(1) : Math.round(dist)} km ${role === 'end' ? 'to' : 'from'} ${hotel.name}`
+                          : `${role === 'end' ? 'To' : 'From'} ${hotel.name}`}
+                        {role === 'start' ? ' · start of day' : role === 'end' ? ' · end of day' : ''}
                       </span>
                     </span>
                     {directionsUrl && (

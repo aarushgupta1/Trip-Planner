@@ -14,7 +14,7 @@ import {
 } from '@dnd-kit/core';
 import { useState, useTransition, useEffect, useRef, useMemo } from 'react';
 import { Attraction, DayNote, Hotel } from '@/lib/types';
-import { formatDate, timeAgo, formatTimeInZone, getHotelDates } from '@/lib/utils';
+import { formatDate, timeAgo, formatTimeInZone, lodgingsForDay } from '@/lib/utils';
 import { getEditorName } from '@/lib/editorName';
 import { cityKey } from '@/lib/trip';
 import { useTrip } from './TripProvider';
@@ -205,7 +205,7 @@ function DayHeader({
   const wordOfDay = getWordOfDay(trip, date);
   // More than one hotel can be assigned to the same day (comparing options,
   // a mid-stay switch) — same "render one per match" approach as cities.
-  const hotelsToday = hotels.filter((h) => getHotelDates(h).includes(date));
+  const hotelsToday = lodgingsForDay(hotels, date);
 
   return (
     <div
@@ -317,16 +317,18 @@ function DayHeader({
         )}
         {hotelsToday.length > 0 && (
           <div className="flex items-center justify-center gap-1 mt-1 flex-wrap px-0.5">
-            {hotelsToday.map((hotel) => (
+            {hotelsToday.map(({ hotel, role }, i) => (
+              <div key={hotel.id} className="contents">
+                {i > 0 && <span className="text-[9px] text-gray-300 dark:text-gray-600" aria-hidden>→</span>}
               <button
-                key={hotel.id}
                 onClick={() => onHotelClick(hotel)}
-                title={`${hotel.name} — tap to view`}
+                title={`${hotel.name}${role === 'start' ? ' — where you start the day' : role === 'end' ? ' — where you end the day' : ''} — tap to view`}
                 className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[9px] font-semibold bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/60 transition-colors max-w-full"
               >
                 <span className="shrink-0">🏨</span>
                 <span className="truncate">{hotel.name}</span>
               </button>
+              </div>
             ))}
           </div>
         )}

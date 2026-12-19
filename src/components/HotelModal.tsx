@@ -54,7 +54,13 @@ export default function HotelModal({ hotel, onClose, onSaved, onDeleted }: Hotel
   // (e.g. non-contiguous) set of days. Starts true only if this hotel was
   // already saved with an explicit assigned_dates list that differs from
   // what its current range would produce.
-  const [datesTouched, setDatesTouched] = useState(!!hotel?.assigned_dates && hotel.assigned_dates.length > 0);
+  // A saved lodging counts as customized only if its days differ from what its
+  // check-in/check-out would give — so changing the dates later moves its days too.
+  const [datesTouched, setDatesTouched] = useState(() => {
+    if (!hotel?.assigned_dates || hotel.assigned_dates.length === 0) return false;
+    const auto = datesInRange(hotel.check_in ?? '', hotel.check_out ?? '');
+    return auto.length !== hotel.assigned_dates.length || auto.some((d, i) => d !== hotel.assigned_dates[i]);
+  });
   const [isPending, startTransition] = useTransition();
   const [isDeleting, setIsDeleting] = useState(false);
   const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
