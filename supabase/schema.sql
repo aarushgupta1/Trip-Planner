@@ -810,7 +810,7 @@ revoke all on function public.claim_legacy_trip(text) from public, anon, authent
 -- Memory map: a shared photo album per trip. Photos are shrunk in the browser
 -- before upload (originals never leave the phone) and the stored copy has no
 -- EXIF, so the exact GPS position is only kept here as a pin. Everyone on the
--- trip can see a photo; only whoever added it can remove it. 100 per trip.
+-- trip can see a photo; only whoever added it can remove it. 250 per trip.
 create table if not exists trip_photos (
   id         uuid primary key default gen_random_uuid(),
   trip_id    uuid not null references trips(id) on delete cascade,
@@ -837,8 +837,8 @@ create policy "own_photos_delete" on trip_photos for delete to authenticated usi
 create or replace function public.limit_trip_photos()
 returns trigger language plpgsql as $$
 begin
-  if (select count(*) from trip_photos where trip_id = new.trip_id) >= 100 then
-    raise exception 'This trip''s album is full (100 photos).';
+  if (select count(*) from trip_photos where trip_id = new.trip_id) >= 250 then
+    raise exception 'This trip''s album is full (250 photos).';
   end if;
   return new;
 end;
