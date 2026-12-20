@@ -111,9 +111,29 @@ export function prosodyFor(part: string): { rate: number; pitch: number } {
 
 let generation = 0;
 
+// A single audio element is reused so that one tap can unlock playback for
+// all later replies (iPhones refuse sound that didn't start from a tap).
+let audioEl: HTMLAudioElement | null = null;
+let cloudAbort: AbortController | null = null;
+// Set once the server says cloud voice isn't set up, so we stop asking.
+let cloudOff = false;
+// A tiny silent clip, used to unlock the audio element.
+const SILENCE = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
+
+function getAudio(): HTMLAudioElement | null {
+  if (typeof window === 'undefined' || typeof Audio === 'undefined') return null;
+  if (!audioEl) audioEl = new Audio();
+  return audioEl;
+}
+
 // Some browsers only allow speech that was started by a tap, so a tap on the
 // mic, send, or speaker button calls this first to make later replies allowed.
 export function unlockSpeech(): void {
+  const a = getAudio();
+  if (a && !cloudOff && !a.src) {
+    a.src = SILENCE;
+    a.play().catch(() => {});
+  }
   if (!speechSupported()) return;
   const u = new SpeechSynthesisUtterance('');
   u.volume = 0;
@@ -122,20 +142,70 @@ export function unlockSpeech(): void {
 
 export function stopSpeaking(): void {
   generation++;
+  cloudAbort?.abort();
+  cloudAbort = null;
+  if (audioEl) {
+    audioEl.pause();
+    audioEl.onended = null;
+    audioEl.onerror = null;
+  }
   if (speechSupported()) window.speechSynthesis.cancel();
+}
+
+// Tries the natural-sounding cloud voice; resolves false if it isn't
+// available so the caller can fall back to the browser's own voice.
+async function speakCloud(text: string, mine: number, onState: (speaking: boolean) => void): Promise<boolean> {
+  const a = getAudio();
+  if (!a || cloudOff) return false;
+  const ctrl = new AbortController();
+  cloudAbort = ctrl;
+  try {
+    const res = await fetch('/api/voice', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text }),
+      signal: ctrl.signal,
+    });
+    if (res.status === 501) { cloudOff = true; return false; }
+    if (!res.ok) return false;
+    const blob = await res.blob();
+    if (generation !== mine) return true; // stopped while loading
+    const url = URL.createObjectURL(blob);
+    const done = () => {
+      URL.revokeObjectURL(url);
+      if (generation === mine) onState(false);
+    };
+    a.onended = done;
+    a.onerror = done;
+    a.src = url;
+    await a.play();
+    return true;
+  } catch {
+    return generation !== mine; // aborted on purpose: nothing more to do
+  }
 }
 
 // Reads text aloud; `onState` reports when speaking starts and when it ends
 // (including when it's stopped early).
 export function speak(text: string, onState: (speaking: boolean) => void): void {
-  const parts = speechSupported() ? splitForSpeech(cleanForSpeech(text)) : [];
-  if (parts.length === 0) { onState(false); return; } // nothing to say
+  const clean = cleanForSpeech(text);
+  if (!clean) { onState(false); return; } // nothing to say
   stopSpeaking();
   const mine = generation;
+  onState(true);
+  speakCloud(clean, mine, onState).then((played) => {
+    if (played || generation !== mine) return;
+    if (!speechSupported()) { onState(false); return; }
+    speakBrowser(clean, mine, onState);
+  });
+}
+
+function speakBrowser(clean: string, mine: number, onState: (speaking: boolean) => void): void {
+  const parts = splitForSpeech(clean);
+  if (parts.length === 0) { onState(false); return; }
   const synth = window.speechSynthesis;
   const lang = navigator.language || 'en-US';
   const voice = pickVoice(synth.getVoices(), lang);
-  onState(true);
   parts.forEach((part, i) => {
     const u = new SpeechSynthesisUtterance(part);
     if (voice) u.voice = voice;

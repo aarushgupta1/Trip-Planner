@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useTransition } from 'react';
 import AeroPlaneIcon from './AeroPlaneIcon';
-import { AudioLines, CalendarPlus, Mic, Send, Square, Volume2, VolumeX, X } from 'lucide-react';
+import { AudioLines, CalendarPlus, Mic, Send, Square, Volume2, X } from 'lucide-react';
 import { askGuide } from '@/app/guide/actions';
 import { Attraction } from '@/lib/types';
 import { GuideMessage, GuideSuggestion } from '@/lib/guide';
@@ -42,13 +42,9 @@ export default function GuidePanel({
   //    you send the message yourself.
   //  - Voice mode: a hands-free conversation. Aero listens, sends when you
   //    pause, reads its answer aloud, then listens again until you end it.
-  //  - The speaker switch makes Aero read replies aloud when you type.
   type Mode = 'off' | 'dictate' | 'voice';
   const [canListen] = useState(() => recognitionSupported());
   const [canSpeak] = useState(() => speechSupported());
-  const [speakReplies, setSpeakReplies] = useState(() => {
-    try { return localStorage.getItem('aero-speak') === '1'; } catch { return false; }
-  });
   const [mode, setModeState] = useState<Mode>('off');
   const [listening, setListening] = useState(false);
   const [speaking, setSpeaking] = useState(false);
@@ -57,21 +53,12 @@ export default function GuidePanel({
   const recognizer = useRef<Recognizer | null>(null);
   const silentTurns = useRef(0);
   const inputRef = useRef('');
-  const speakRepliesRef = useRef(speakReplies);
   const listenRef = useRef<(kind: 'dictate' | 'voice') => void>(() => {});
   const sendRef = useRef<(t: string) => void>(() => {});
-  useEffect(() => { speakRepliesRef.current = speakReplies; inputRef.current = input; });
+  useEffect(() => { inputRef.current = input; });
   const setMode = (m: Mode) => { modeRef.current = m; setModeState(m); };
   // Stop listening and talking if the panel closes.
   useEffect(() => () => { modeRef.current = 'off'; recognizer.current?.abort(); stopSpeaking(); }, []);
-
-  const toggleSpeakReplies = () => {
-    const next = !speakReplies;
-    setSpeakReplies(next);
-    try { localStorage.setItem('aero-speak', next ? '1' : '0'); } catch {}
-    if (next) unlockSpeech();
-    else { stopSpeaking(); setSpeaking(false); }
-  };
 
   const stopTalking = () => { stopSpeaking(); setSpeaking(false); };
 
@@ -159,7 +146,6 @@ export default function GuidePanel({
     if (!content || isPending) return;
     stopTalking();
     if (modeRef.current === 'dictate') endVoice();
-    if (speakRepliesRef.current) unlockSpeech();
     const next: ChatTurn[] = [...turns.filter((t) => !t.failed), { role: 'user', content }];
     setTurns(next);
     setInput('');
@@ -179,8 +165,6 @@ export default function GuidePanel({
           setSpeaking(on);
           if (!on && modeRef.current === 'voice') listenRef.current('voice');
         });
-      } else if (speakRepliesRef.current) {
-        speak(result.reply, setSpeaking);
       }
     });
   };
@@ -203,17 +187,6 @@ export default function GuidePanel({
           <AeroPlaneIcon size={15} />
         </div>
         <div className="flex items-center gap-1">
-          {canSpeak && (
-            <button
-              onClick={toggleSpeakReplies}
-              aria-pressed={speakReplies}
-              aria-label={speakReplies ? 'Turn off spoken replies' : 'Have Aero read replies aloud'}
-              title={speakReplies ? 'Aero reads replies aloud (tap to turn off)' : 'Have Aero read replies aloud'}
-              className={['rounded-lg p-1.5 transition-colors', speakReplies ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300' : 'text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'].join(' ')}
-            >
-              {speakReplies ? <Volume2 size={16} /> : <VolumeX size={16} />}
-            </button>
-          )}
         <button onClick={onClose} aria-label="Close Aero" className="rounded-lg p-1 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200">
           <X size={18} />
         </button>
