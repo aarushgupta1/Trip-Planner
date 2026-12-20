@@ -71,16 +71,42 @@ export function splitForSpeech(text: string, maxLen = 180): string[] {
   return out;
 }
 
-const PREFERRED = /samantha|ava|allison|karen|daniel|moira|serena|google (us|uk) english|natural|premium|enhanced|siri/i;
+// Browsers list many voices, and the default is often the flat, robotic one.
+// Score them instead: neural/premium/"natural" voices win, and the old novelty
+// and compact voices lose.
+const HIGH_QUALITY = /premium|enhanced|neural|natural|online|siri/i;
+const GOOD_NAMES = /samantha|ava|allison|zoe|evan|nicky|aria|jenny|guy|emma|sonia|libby|google (us|uk) english|karen|daniel|moira|serena/i;
+const BAD_VOICES = /^(fred|albert|bad news|bahh|bells|boing|bubbles|cellos|deranged|good news|hysterical|jester|junior|kathy|organ|ralph|superstar|trinoids|whisper|wobble|zarvox)\b|espeak|compact/i;
+
+export function voiceScore(v: SpeechSynthesisVoice, lang: string): number {
+  let score = 0;
+  if (HIGH_QUALITY.test(v.name)) score += 100;
+  if (GOOD_NAMES.test(v.name)) score += 40;
+  if (BAD_VOICES.test(v.name)) score -= 200;
+  if (v.lang.toLowerCase() === lang.toLowerCase()) score += 10;
+  return score;
+}
 
 export function pickVoice(voices: SpeechSynthesisVoice[], lang: string): SpeechSynthesisVoice | undefined {
   const base = lang.slice(0, 2).toLowerCase();
   const same = voices.filter((v) => v.lang.toLowerCase().startsWith(base));
   const pool = same.length > 0 ? same : voices;
-  return pool.find((v) => PREFERRED.test(v.name) && v.lang.toLowerCase() === lang.toLowerCase())
-    ?? pool.find((v) => PREFERRED.test(v.name))
-    ?? pool.find((v) => v.lang.toLowerCase() === lang.toLowerCase())
-    ?? pool[0];
+  let best: SpeechSynthesisVoice | undefined;
+  let bestScore = -Infinity;
+  for (const v of pool) {
+    const sc = voiceScore(v, lang);
+    if (sc > bestScore) { best = v; bestScore = sc; }
+  }
+  return best;
+}
+
+// A little variation so it sounds like someone talking rather than reading:
+// questions lift, exclamations are livelier, the rest is relaxed.
+export function prosodyFor(part: string): { rate: number; pitch: number } {
+  const t = part.trim();
+  if (t.endsWith('?')) return { rate: 1.0, pitch: 1.12 };
+  if (t.endsWith('!')) return { rate: 1.08, pitch: 1.1 };
+  return { rate: 1.03, pitch: 1.0 };
 }
 
 let generation = 0;
@@ -114,7 +140,9 @@ export function speak(text: string, onState: (speaking: boolean) => void): void 
     const u = new SpeechSynthesisUtterance(part);
     if (voice) u.voice = voice;
     u.lang = voice?.lang ?? lang;
-    u.rate = 1;
+    const pr = prosodyFor(part);
+    u.rate = pr.rate;
+    u.pitch = pr.pitch;
     const finish = () => { if (generation === mine && i === parts.length - 1) onState(false); };
     u.onend = finish;
     u.onerror = () => { if (generation === mine) onState(false); };

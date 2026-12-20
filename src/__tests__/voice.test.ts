@@ -40,3 +40,15 @@ describe('pickVoice', () => {
     expect(pickVoice([], 'en-US')).toBeUndefined();
   });
 });
+
+import { prosodyFor } from '@/lib/voice';
+describe('voice quality', () => {
+  const mk = (name: string, lang = 'en-US') => ({ name, lang } as SpeechSynthesisVoice);
+  it('prefers neural/premium voices over plain ones', () => {
+    expect(pickVoice([mk('Alex'), mk('Microsoft Aria Online (Natural)'), mk('Fred')], 'en-US')?.name).toBe('Microsoft Aria Online (Natural)');
+    expect(pickVoice([mk('Fred'), mk('Daniel')], 'en-US')?.name).toBe('Daniel');
+  });
+  it('lifts pitch on questions', () => {
+    expect(prosodyFor('Want me to add it?').pitch).toBeGreaterThan(prosodyFor('Sure.').pitch);
+  });
+});
