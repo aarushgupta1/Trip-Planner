@@ -22,7 +22,7 @@ import { canSeeAttraction } from '@/lib/visibility';
 import type { TripPerson } from '@/app/trips/actions';
 import type { HomeWeather } from '@/app/trips/extras';
 import { DayWeather, HourlyWeather, weatherCodeInfo, weatherKindLabel } from '@/lib/weather';
-import { getDayHourly } from '@/app/trips/extras';
+import { getDayHourly, getTripTravelSegments } from '@/app/trips/extras';
 import { getWordOfDay } from '@/lib/wordOfDay';
 import { TravelSegment, TravelMode } from '@/lib/travel';
 import {
@@ -463,6 +463,23 @@ export default function CalendarBoard({
   const [, startTransition] = useTransition();
   const isOnline = useOnlineStatus();
   const { trip, dates: TRIP_DATES, nextDate, homeShiftMinutes } = useTrip();
+  // Travel times are first loaded with the page. After that, they're re-read
+  // whenever the timed events change, so new or moved events get times too.
+  const [liveSegments, setLiveSegments] = useState<Record<string, TravelSegment> | null>(null);
+  const segmentsSig = attractions
+    .filter((a) => a.scheduled_date && a.start_time)
+    .map((a) => `${a.id}|${a.scheduled_date}|${a.start_time}|${a.location ?? ''}`)
+    .sort()
+    .join(';');
+  const firstSig = useRef<string | null>(null);
+  useEffect(() => {
+    if (firstSig.current === null) { firstSig.current = segmentsSig; return; }
+    if (firstSig.current === segmentsSig || !isOnline) return;
+    const t = setTimeout(() => {
+      getTripTravelSegments(trip.id).then(setLiveSegments).catch(() => {});
+    }, 1500);
+    return () => clearTimeout(t);
+  }, [segmentsSig, trip.id, isOnline]);
   // Load the count, keep it current as others add photos, and clear it once you open Memories.
   useEffect(() => {
     getUnseenPhotoCount(trip.id).then(setNewPhotos).catch(() => {});
@@ -1201,7 +1218,7 @@ export default function CalendarBoard({
                   onAttractionClick={setEditingAttraction}
                   onTimeSlotClick={(d, t) => setCreateSlot({ date: d, time: t })}
                   onAttractionResize={handleAttractionResize}
-                  travelSegments={travelSegments}
+                  travelSegments={liveSegments ?? travelSegments}
                   travelModes={travelModes}
                   onTravelModeChange={updateTravelMode}
                   readOnly={false}

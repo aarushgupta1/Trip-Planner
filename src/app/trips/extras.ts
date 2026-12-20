@@ -34,6 +34,17 @@ export async function getTripExtras(tripId: string): Promise<TripExtras> {
   return { weather, homeWeather, travelSegments };
 }
 
+// Just the travel times between back-to-back events, re-read from the saved
+// events. The calendar calls this again after events are added, moved or
+// re-located, so new pairs get their times without reloading the page.
+export async function getTripTravelSegments(tripId: string): Promise<Record<string, TravelSegment>> {
+  const trip = await getTrip(tripId); // null if it isn't yours — RLS
+  if (!trip) return {};
+  return getAttractions(tripId)
+    .then((attractions) => getTravelSegments(attractions))
+    .catch(() => ({}));
+}
+
 // One day's weather for one place, reusing the trip weather lookup with a
 // one-day, one-city "trip". Days too far out for a forecast give nothing.
 async function weatherAt(place: TripPlace, date: string): Promise<DayWeather | null> {
