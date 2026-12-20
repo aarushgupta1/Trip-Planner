@@ -166,8 +166,8 @@ async function speakCloud(text: string, mine: number, onState: (speaking: boolea
       body: JSON.stringify({ text }),
       signal: ctrl.signal,
     });
-    if (res.status === 501) { cloudOff = true; return false; }
-    if (!res.ok) return false;
+    if (res.status === 501) { cloudOff = true; console.warn('Aero cloud voice: ELEVENLABS_API_KEY is not set on this deployment'); return false; }
+    if (!res.ok) { console.warn(`Aero cloud voice: server answered ${res.status}`); return false; }
     const blob = await res.blob();
     if (generation !== mine) return true; // stopped while loading
     const url = URL.createObjectURL(blob);
@@ -180,8 +180,10 @@ async function speakCloud(text: string, mine: number, onState: (speaking: boolea
     a.src = url;
     await a.play();
     return true;
-  } catch {
-    return generation !== mine; // aborted on purpose: nothing more to do
+  } catch (err) {
+    if (generation !== mine) return true; // stopped on purpose: nothing more to do
+    console.warn('Aero cloud voice: could not play —', err instanceof Error ? err.message : err);
+    return false;
   }
 }
 
