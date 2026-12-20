@@ -29,6 +29,8 @@ import {
   DAYS_PER_PAGE,
   GRID_START_HOUR,
   GRID_END_HOUR,
+  PIXELS_PER_HOUR,
+  LODGING_BAR_PX,
   getDuration,
   getEventHeight,
   timeToMinutes,
@@ -750,6 +752,12 @@ export default function CalendarBoard({
   const hourlyShown = hourlyVisible && !!hourly;
   const activeHourly = hourly?.find((h) => h.city === hourlyCity) ?? hourly?.[0] ?? null;
   const labelWidthPx = hourlyShown ? TIME_LABELS_HOURLY_PX : TIME_LABELS_PX;
+
+  // The calendar now runs midnight to midnight, so open it at the morning
+  // rather than in the middle of the night.
+  useEffect(() => {
+    if (scrollRef.current) scrollRef.current.scrollTop = LODGING_BAR_PX + 6.5 * PIXELS_PER_HOUR;
+  }, []);
 
   // Keep colWidth in sync with the actual rendered column width
   useEffect(() => {

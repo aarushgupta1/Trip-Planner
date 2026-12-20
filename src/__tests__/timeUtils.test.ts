@@ -65,7 +65,7 @@ describe('timeToMinutes', () => {
 
 // ---------------------------------------------------------------------------
 describe('minutesToTime', () => {
-  it('converts grid start (7am = 420 min) to 07:00', () => {
+  it('converts 7am (420 min) to 07:00', () => {
     expect(minutesToTime(420)).toBe('07:00');
   });
 
@@ -77,30 +77,31 @@ describe('minutesToTime', () => {
     expect(minutesToTime(425)).toBe('07:05');
   });
 
-  it('clamps values below grid start to 07:00', () => {
-    expect(minutesToTime(0)).toBe('07:00');
-    expect(minutesToTime(300)).toBe('07:00');
+  it('starts the grid at midnight', () => {
+    expect(minutesToTime(0)).toBe('00:00');
+    expect(minutesToTime(-50)).toBe('00:00');
   });
 
-  it('clamps values above grid end to 22:59', () => {
-    const max = (GRID_END_HOUR - 1) * 60 + 59; // 22:59
-    expect(minutesToTime(max + 100)).toBe('22:59');
+  it('clamps values above grid end to 23:59', () => {
+    const max = (GRID_END_HOUR - 1) * 60 + 59; // 23:59
+    expect(minutesToTime(max + 100)).toBe('23:59');
   });
 });
 
 // ---------------------------------------------------------------------------
 describe('getEventTop', () => {
-  it('returns 0 for an event starting at grid start (7am)', () => {
-    expect(getEventTop('07:00')).toBe(0);
+  it('returns 0 for an event starting at grid start (midnight)', () => {
+    expect(getEventTop('00:00')).toBe(0);
+    expect(getEventTop('07:00')).toBe(7 * PIXELS_PER_HOUR);
   });
 
-  it('returns PIXELS_PER_HOUR for an event starting at 8am', () => {
-    expect(getEventTop('08:00')).toBe(PIXELS_PER_HOUR);
+  it('returns PIXELS_PER_HOUR for an event starting at 1am', () => {
+    expect(getEventTop('01:00')).toBe(PIXELS_PER_HOUR);
   });
 
   it('returns correct offset for a half-hour mark', () => {
-    // 9:30 = 2.5 hours past grid start
-    expect(getEventTop('09:30')).toBe(2.5 * PIXELS_PER_HOUR);
+    // 2:30 = 2.5 hours past grid start (midnight)
+    expect(getEventTop('02:30')).toBe(2.5 * PIXELS_PER_HOUR);
   });
 });
 
@@ -123,9 +124,9 @@ describe('getEventHeight', () => {
   });
 
   it('clamps end time to GRID_END_HOUR when event runs over', () => {
-    // 22:30 → 23:30, but grid ends at 23:00 (1380 min)
-    const height = getEventHeight('22:30', '23:30');
-    const expected = (GRID_END_HOUR * 60 - timeToMinutes('22:30')) * PIXELS_PER_MINUTE;
+    // 23:30 → 00:30, but grid ends at midnight (1440 min)
+    const height = getEventHeight('23:30', '23:59');
+    const expected = (23 * 60 + 59 - timeToMinutes('23:30')) * PIXELS_PER_MINUTE;
     expect(height).toBe(expected);
   });
 });
@@ -221,18 +222,18 @@ describe('findTimeConflict', () => {
 describe('generateTimeSlots', () => {
   const DATE = '2026-08-06';
   const slots = generateTimeSlots(DATE);
-  const EXPECTED_COUNT = (GRID_END_HOUR - GRID_START_HOUR) * 2; // 32
+  const EXPECTED_COUNT = (GRID_END_HOUR - GRID_START_HOUR) * 2; // 48
 
   it('generates the correct number of 30-minute slots', () => {
     expect(slots).toHaveLength(EXPECTED_COUNT);
   });
 
-  it('first slot is at 07:00 with top = 0', () => {
-    expect(slots[0]).toEqual({ id: `${DATE}T07:00`, top: 0 });
+  it('first slot is at 00:00 with top = 0', () => {
+    expect(slots[0]).toEqual({ id: `${DATE}T00:00`, top: 0 });
   });
 
-  it('second slot is at 07:30 with top = PIXELS_PER_HOUR / 2', () => {
-    expect(slots[1]).toEqual({ id: `${DATE}T07:30`, top: PIXELS_PER_HOUR / 2 });
+  it('second slot is at 00:30 with top = PIXELS_PER_HOUR / 2', () => {
+    expect(slots[1]).toEqual({ id: `${DATE}T00:30`, top: PIXELS_PER_HOUR / 2 });
   });
 
   it('every slot id includes the date prefix', () => {

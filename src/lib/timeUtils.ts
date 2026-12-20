@@ -5,8 +5,8 @@ export const PIXELS_PER_MINUTE = PIXELS_PER_HOUR / 60;
 // Height of the strip above and below each day's time grid where the lodging
 // you wake up at (very start) and go to sleep at (very end) is shown.
 export const LODGING_BAR_PX = 26;
-export const GRID_START_HOUR = 7; // 7am
-export const GRID_END_HOUR = 23; // 11pm
+export const GRID_START_HOUR = 0; // midnight (24-hour calendar; the label is left blank)
+export const GRID_END_HOUR = 24; // midnight again
 export const SLOT_MINUTES = 30;
 export const DAYS_PER_PAGE = 4;
 export const DEFAULT_DURATION_MINUTES = 60;
