@@ -232,9 +232,9 @@ describe('dayLodgingEnds', () => {
   it('a mid-stay day starts and ends at the same lodging', () => {
     expect(dayLodgingEnds([a, b], '2026-08-10')).toEqual({ start: a, end: a });
   });
-  it('check-in day has no start lodging, check-out day has no end lodging', () => {
-    expect(dayLodgingEnds([a], '2026-08-09')).toEqual({ start: null, end: a });
-    expect(dayLodgingEnds([b], '2026-08-14')).toEqual({ start: b, end: null });
+  it('shows a lodging at both ends of every day it applies to, including check-in and check-out days', () => {
+    expect(dayLodgingEnds([a], '2026-08-09')).toEqual({ start: a, end: a });
+    expect(dayLodgingEnds([b], '2026-08-14')).toEqual({ start: b, end: b });
   });
   it('a changeover day starts at the first and ends at the second', () => {
     expect(dayLodgingEnds([a, b], '2026-08-11')).toEqual({ start: a, end: b });

@@ -14,7 +14,7 @@ import {
 } from '@dnd-kit/core';
 import { useState, useTransition, useEffect, useRef, useMemo } from 'react';
 import { Attraction, DayNote, Hotel } from '@/lib/types';
-import { formatDate, timeAgo, formatTimeInZone, lodgingsForDay, dayLodgingEnds } from '@/lib/utils';
+import { formatDate, timeAgo, formatTimeInZone, dayLodgingEnds } from '@/lib/utils';
 import { getEditorName } from '@/lib/editorName';
 import { cityKey } from '@/lib/trip';
 import { useTrip } from './TripProvider';
@@ -146,7 +146,7 @@ function HomeChip({ name, weather, label, arriving = false }: { name: string; we
 }
 
 function DayHeader({
-  date, homeWeather, note, onNoteChange, onNoteCommit, weather, hotels, onHotelClick, onOpenMap, onOpenHourly, hourlyActive, hourlyLoading, dimmed, readOnly, isToday, prevDate,
+  date, homeWeather, note, onNoteChange, onNoteCommit, weather, onOpenMap, onOpenHourly, hourlyActive, hourlyLoading, dimmed, readOnly, isToday, prevDate,
 }: {
   date: string;
   homeWeather?: HomeWeather;
@@ -156,8 +156,6 @@ function DayHeader({
   onNoteChange: (v: string) => void;
   onNoteCommit: (v: string) => void;
   weather?: DayWeather[];
-  hotels: Hotel[];
-  onHotelClick: (hotel: Hotel) => void;
   onOpenMap: () => void;
   onOpenHourly: (city?: string) => void; // city = cityKey, when the day has several
   hourlyActive: boolean;
@@ -204,9 +202,6 @@ function DayHeader({
   // colour dot, so the same place isn't repeated.
   const previousKeys = prevDate ? getCitiesForDate(prevDate).map((c) => cityKey(c)) : [];
   const wordOfDay = getWordOfDay(trip, date);
-  // More than one hotel can be assigned to the same day (comparing options,
-  // a mid-stay switch) — same "render one per match" approach as cities.
-  const hotelsToday = lodgingsForDay(hotels, date);
 
   return (
     <div
@@ -314,23 +309,6 @@ function DayHeader({
                 ))}
               </div>
             )}
-          </div>
-        )}
-        {hotelsToday.length > 0 && (
-          <div className="flex items-center justify-center gap-1 mt-1 flex-wrap px-0.5">
-            {hotelsToday.map(({ hotel, role }, i) => (
-              <div key={hotel.id} className="contents">
-                {i > 0 && <span className="text-[9px] text-gray-300 dark:text-gray-600" aria-hidden>→</span>}
-              <button
-                onClick={() => onHotelClick(hotel)}
-                title={`${hotel.name}${role === 'start' ? ' — where you start the day' : role === 'end' ? ' — where you end the day' : ''} — tap to view`}
-                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[9px] font-semibold bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/60 transition-colors max-w-full"
-              >
-                <span className="shrink-0">🏨</span>
-                <span className="truncate">{hotel.name}</span>
-              </button>
-              </div>
-            ))}
           </div>
         )}
         {isToday && wordOfDay && (
@@ -1171,8 +1149,6 @@ export default function CalendarBoard({
                   note={dayNotes[date] ?? ''}
                   weather={weather[date]}
                   homeWeather={homeWeather}
-                  hotels={hotels}
-                  onHotelClick={(hotel) => setHotelModalState({ mode: 'edit', hotel })}
                   onOpenMap={() => setMapDate(date)}
                   onOpenHourly={(city) => toggleHourly(date, city)}
                   hourlyActive={hourlyVisible && hourlyDate === date}
