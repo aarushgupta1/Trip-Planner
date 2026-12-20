@@ -16,12 +16,11 @@ export function datesInRange(start: string, end: string): string[] {
   return dates;
 }
 
-// The trip days a hotel should show up on (day-header badge, distance-from-
-// hotel on events). Prefers the explicit assigned_dates list — which can be
-// any subset of days, not necessarily contiguous — and falls back to the
-// inclusive check_in–check_out range for hotels saved before assigned_dates
-// existed, so nothing already saved stops showing up.
+// The days a lodging applies to: every day from check-in to check-out,
+// inclusive. When a lodging has no check-in/check-out pair (an old one with
+// only a saved day list, or a half-filled one), its saved days are used.
 export function getHotelDates(hotel: Hotel): string[] {
+  if (hotel.check_in && hotel.check_out) return datesInRange(hotel.check_in, hotel.check_out);
   if (hotel.assigned_dates.length > 0) return hotel.assigned_dates;
   return datesInRange(hotel.check_in ?? '', hotel.check_out ?? '');
 }

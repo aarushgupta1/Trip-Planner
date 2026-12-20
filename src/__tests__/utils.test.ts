@@ -121,8 +121,13 @@ describe('datesInRange', () => {
 
 // ---------------------------------------------------------------------------
 describe('getHotelDates', () => {
-  it('prefers an explicit assigned_dates list over the check-in/check-out range', () => {
-    const hotel = makeHotel({ check_in: '2026-08-09', check_out: '2026-08-11', assigned_dates: ['2026-08-09', '2026-08-12'] });
+  it('uses every day from check-in to check-out, even if a saved day list is stale', () => {
+    const hotel = makeHotel({ check_in: '2026-08-09', check_out: '2026-08-11', assigned_dates: ['2026-08-09'] });
+    expect(getHotelDates(hotel)).toEqual(['2026-08-09', '2026-08-10', '2026-08-11']);
+  });
+
+  it('uses the saved day list when there is no check-in/check-out pair', () => {
+    const hotel = makeHotel({ check_in: '2026-08-09', check_out: null, assigned_dates: ['2026-08-09', '2026-08-12'] });
     expect(getHotelDates(hotel)).toEqual(['2026-08-09', '2026-08-12']);
   });
 

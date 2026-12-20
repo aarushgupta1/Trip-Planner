@@ -7,7 +7,7 @@ import { useTrip } from './TripProvider';
 import { hotelPlaceholder } from '@/lib/placeExamples';
 import { createHotelOffline, updateHotelOffline, deleteHotelOffline } from '@/lib/offline/client';
 import { changedFields } from '@/lib/offline/engine';
-import { getMapsUrl, timeAgo, formatDateShort, datesInRange } from '@/lib/utils';
+import { getMapsUrl, timeAgo, datesInRange } from '@/lib/utils';
 import { getEditorName } from '@/lib/editorName';
 import { useOnlineStatus } from '@/lib/useOnlineStatus';
 import LocationAutocomplete from './LocationAutocomplete';
@@ -33,7 +33,7 @@ export default function HotelModal({ hotel, onClose, onSaved, onDeleted }: Hotel
   const isEditing = !!hotel;
   const isOnline = useOnlineStatus();
 
-  const { trip, dates: tripDates, cityNames } = useTrip();
+  const { trip, cityNames } = useTrip();
   const initialForm = {
     name: hotel?.name ?? '',
     location: hotel?.location ?? '',
@@ -43,24 +43,8 @@ export default function HotelModal({ hotel, onClose, onSaved, onDeleted }: Hotel
     currency: hotel?.currency ?? (defaultCurrencyForCountry(trip.cities[0]?.country_code) as Currency),
     confirmation_number: hotel?.confirmation_number ?? '',
     notes: hotel?.notes ?? '',
-    assigned_dates:
-      hotel?.assigned_dates && hotel.assigned_dates.length > 0
-        ? hotel.assigned_dates
-        : datesInRange(hotel?.check_in ?? '', hotel?.check_out ?? ''),
   };
   const [form, setForm] = useState(initialForm);
-  // Once true, changing check-in/check-out no longer touches the day picker —
-  // otherwise every date tweak would silently clobber a manually customized
-  // (e.g. non-contiguous) set of days. Starts true only if this hotel was
-  // already saved with an explicit assigned_dates list that differs from
-  // what its current range would produce.
-  // A saved lodging counts as customized only if its days differ from what its
-  // check-in/check-out would give — so changing the dates later moves its days too.
-  const [datesTouched, setDatesTouched] = useState(() => {
-    if (!hotel?.assigned_dates || hotel.assigned_dates.length === 0) return false;
-    const auto = datesInRange(hotel.check_in ?? '', hotel.check_out ?? '');
-    return auto.length !== hotel.assigned_dates.length || auto.some((d, i) => d !== hotel.assigned_dates[i]);
-  });
   const [isPending, startTransition] = useTransition();
   const [isDeleting, setIsDeleting] = useState(false);
   const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
@@ -78,28 +62,8 @@ export default function HotelModal({ hotel, onClose, onSaved, onDeleted }: Hotel
       : getMapsUrl({ lat: null, lng: null, location: form.location });
   const nights = nightsBetween(form.check_in, form.check_out);
 
-  // Only auto-fills the day picker from check-in/check-out while the user
-  // hasn't manually toggled an individual day themselves — see datesTouched
-  // above.
-  const handleCheckInChange = (v: string) => {
-    setForm((f) => ({ ...f, check_in: v, assigned_dates: datesTouched ? f.assigned_dates : datesInRange(v, f.check_out) }));
-  };
-  const handleCheckOutChange = (v: string) => {
-    setForm((f) => ({ ...f, check_out: v, assigned_dates: datesTouched ? f.assigned_dates : datesInRange(f.check_in, v) }));
-  };
-  const toggleAssignedDate = (date: string) => {
-    setDatesTouched(true);
-    setForm((f) => ({
-      ...f,
-      assigned_dates: f.assigned_dates.includes(date)
-        ? f.assigned_dates.filter((d) => d !== date)
-        : [...f.assigned_dates, date].sort(),
-    }));
-  };
-  const resetDatesToRange = () => {
-    setDatesTouched(false);
-    setForm((f) => ({ ...f, assigned_dates: datesInRange(f.check_in, f.check_out) }));
-  };
+  const handleCheckInChange = (v: string) => setForm((f) => ({ ...f, check_in: v }));
+  const handleCheckOutChange = (v: string) => setForm((f) => ({ ...f, check_out: v }));
 
   const handleClose = () => {
     const hasChanges = (Object.keys(initialForm) as (keyof typeof initialForm)[]).some(
@@ -135,7 +99,7 @@ export default function HotelModal({ hotel, onClose, onSaved, onDeleted }: Hotel
             currency: form.currency,
             confirmation_number: confirmationNumber,
             notes,
-            assigned_dates: form.assigned_dates,
+            assigned_dates: datesInRange(form.check_in, form.check_out),
           };
           // Only send location when it actually changed, so the server
           // doesn't re-geocode on every save (same reasoning as attractions).
@@ -154,7 +118,7 @@ export default function HotelModal({ hotel, onClose, onSaved, onDeleted }: Hotel
               currency: form.currency,
               confirmation_number: confirmationNumber,
               notes,
-              assigned_dates: form.assigned_dates,
+              assigned_dates: datesInRange(form.check_in, form.check_out),
             },
             editedBy
           );
@@ -315,48 +279,9 @@ export default function HotelModal({ hotel, onClose, onSaved, onDeleted }: Hotel
             </div>
           </div>
 
-          {/* Days this hotel applies to */}
-          <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <label className="block text-[11px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">
-                Days this lodging applies to
-              </label>
-              {datesTouched && (
-                <button
-                  type="button"
-                  onClick={resetDatesToRange}
-                  
-                  className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline disabled:opacity-50 disabled:no-underline"
-                >
-                  Set to check-in/check-out
-                </button>
-              )}
-            </div>
-            <div className="grid grid-cols-4 gap-1">
-              {tripDates.map((d) => {
-                const selected = form.assigned_dates.includes(d);
-                return (
-                  <button
-                    key={d}
-                    type="button"
-                    onClick={() => toggleAssignedDate(d)}
-                    
-                    className={[
-                      'px-1.5 py-1.5 rounded-lg border text-[10px] font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed',
-                      selected
-                        ? 'border-blue-400 dark:border-blue-700 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300'
-                        : 'border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800',
-                    ].join(' ')}
-                  >
-                    {formatDateShort(d)}
-                  </button>
-                );
-              })}
-            </div>
-            <p className="mt-1.5 text-[10px] text-gray-400 dark:text-gray-500 leading-relaxed">
-              Defaults to the check-in/check-out range above — tap a day to customize (e.g. non-contiguous stays). More than one lodging can be assigned to the same day.
-            </p>
-          </div>
+          <p className="-mt-1 text-[11px] leading-relaxed text-gray-400 dark:text-gray-500">
+            This lodging shows on the calendar for every day from check-in to check-out.
+          </p>
 
           {/* Price box */}
           <div className="rounded-xl border-2 border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/30 p-4">
