@@ -44,6 +44,8 @@ export async function POST(request: NextRequest) {
   ).catch(() => null);
 
   if (!upstream || !upstream.ok || !upstream.body) {
+    // Shows up in Vercel's function logs (never includes the key).
+    console.error('ElevenLabs request failed', upstream ? upstream.status : 'no response', upstream ? (await upstream.text().catch(() => '')).slice(0, 300) : '');
     return NextResponse.json({ error: 'voice unavailable' }, { status: 502 });
   }
   return new NextResponse(upstream.body, {
