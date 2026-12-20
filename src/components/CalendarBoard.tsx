@@ -12,7 +12,7 @@ import {
   MouseSensor,
   TouchSensor,
 } from '@dnd-kit/core';
-import { useState, useTransition, useEffect, useRef, useMemo } from 'react';
+import { useState, useTransition, useEffect, useRef, useMemo, useCallback } from 'react';
 import { Attraction, DayNote, Hotel } from '@/lib/types';
 import { formatDate, timeAgo, formatTimeInZone, dayLodgingEnds } from '@/lib/utils';
 import { getEditorName } from '@/lib/editorName';
@@ -441,6 +441,16 @@ export default function CalendarBoard({
   // Defaults assume desktop; the resize effect below corrects for the
   // actual viewport right after mount so this can render on the server.
   const [daysPerPage, setDaysPerPage] = useState(DAYS_PER_PAGE);
+  // Room taken by the open side panel (right column on wide screens, bottom
+  // sheet on phones). The calendar makes space instead of sitting underneath.
+  const [docks, setDocks] = useState<Record<string, { r: number; b: number }>>({});
+  const onPanelSize = useCallback((key: string, r: number, b: number) => {
+    setDocks((d) => (d[key]?.r === r && d[key]?.b === b ? d : { ...d, [key]: { r, b } }));
+  }, []);
+  const dockRight = Math.max(0, ...Object.values(docks).map((d) => d.r));
+  const dockBottom = Math.max(0, ...Object.values(docks).map((d) => d.b));
+  const dockRightRef = useRef(0);
+  useEffect(() => { dockRightRef.current = dockRight; }, [dockRight]);
   // Starts closed: on mobile this is the correct resting state already (no
   // open-then-slam-shut flash on mount), and on desktop the sidebar is always
   // visible regardless of this flag (forced by `sm:translate-x-0` below).
@@ -513,7 +523,8 @@ export default function CalendarBoard({
   useEffect(() => {
     const update = () => {
       const w = window.innerWidth;
-      const next = w < 640 ? 1 : w < 1024 ? 2 : DAYS_PER_PAGE;
+      const room = w - dockRightRef.current;
+      const next = w < 640 ? 1 : room < 1024 ? 2 : DAYS_PER_PAGE;
       setDaysPerPage((prev) => {
         if (!hasJumpedToToday.current) {
           // On first load, open straight to whichever page today falls on
@@ -521,7 +532,8 @@ export default function CalendarBoard({
           // page 1 — the whole point of this view is "what's happening now."
           setCurrentPage(pageForDate(TRIP_DATES, getNowInZone(trip.timezone).date, next));
         } else if (prev !== next) {
-          setCurrentPage(0);
+          // Keep the same first visible day when the width changes.
+          setCurrentPage((cp) => Math.floor((cp * prev) / next));
         }
         return next;
       });
@@ -531,7 +543,7 @@ export default function CalendarBoard({
     update();
     window.addEventListener('resize', update);
     return () => window.removeEventListener('resize', update);
-  }, [TRIP_DATES, trip.timezone]);
+  }, [TRIP_DATES, trip.timezone, dockRight]);
 
   // Opens straight to a specific event when the page was loaded via a
   // shared link (?event=<id>, copied from EditModal's link button) —
@@ -971,7 +983,10 @@ export default function CalendarBoard({
             />
           </div>
 
-          <div className="flex-1 flex flex-col overflow-hidden min-w-0">
+          <div
+              className="flex-1 flex flex-col overflow-hidden min-w-0 transition-[padding] duration-300 ease-out motion-reduce:transition-none max-sm:!pr-0 sm:!pb-0"
+              style={{ paddingRight: dockRight, paddingBottom: dockBottom }}
+            >
             {/* Pinned to the bottom-left of the screen so it never depends on
                 how long the lodging list or the calendar is. */}
             <div className="fixed bottom-10 left-5 z-40 flex items-center gap-3">
@@ -1256,15 +1271,15 @@ export default function CalendarBoard({
         />
       )}
 
-      <SlideIn open={showPacking} label="Packing list" storageKey="packing" defaultWidth={520} minWidth={440}>
+      <SlideIn open={showPacking} label="Packing list" storageKey="packing" defaultWidth={520} minWidth={440} onSize={onPanelSize}>
         <PackingPanel tripId={trip.id} onClose={() => setShowPacking(false)} />
       </SlideIn>
 
-      <SlideIn open={showMemories} label="Memories" storageKey="memories" defaultWidth={460} minWidth={360}>
+      <SlideIn open={showMemories} label="Memories" storageKey="memories" defaultWidth={460} minWidth={360} onSize={onPanelSize}>
         <MemoriesPanel tripId={trip.id} onClose={() => setShowMemories(false)} />
       </SlideIn>
 
-      <SlideIn open={showGuide} label="Aero" storageKey="aero" defaultWidth={400} minWidth={320}>
+      <SlideIn open={showGuide} label="Aero" storageKey="aero" defaultWidth={400} minWidth={320} onSize={onPanelSize}>
         <GuidePanel
           tripId={trip.id}
           chatEnabled={guideEnabled}
