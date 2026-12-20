@@ -1,0 +1,124 @@
+// Talking to Aero and hearing it answer, using the browser's own speech tools
+// (free, no keys). Speech recognition works in Chrome, Edge and Safari;
+// speaking replies works in every browser.
+
+interface RecognitionResultItem { transcript: string }
+interface RecognitionResult { isFinal: boolean; 0: RecognitionResultItem }
+interface RecognitionEvent { resultIndex: number; results: ArrayLike<RecognitionResult> }
+export interface Recognizer {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: ((e: RecognitionEvent) => void) | null;
+  onerror: ((e: { error: string }) => void) | null;
+  onend: (() => void) | null;
+  start(): void;
+  stop(): void;
+  abort(): void;
+}
+
+export function recognitionSupported(): boolean {
+  if (typeof window === 'undefined') return false;
+  const w = window as unknown as { SpeechRecognition?: unknown; webkitSpeechRecognition?: unknown };
+  return !!(w.SpeechRecognition || w.webkitSpeechRecognition);
+}
+
+export function createRecognizer(): Recognizer | null {
+  if (!recognitionSupported()) return null;
+  const w = window as unknown as { SpeechRecognition?: new () => Recognizer; webkitSpeechRecognition?: new () => Recognizer };
+  const Ctor = w.SpeechRecognition ?? w.webkitSpeechRecognition;
+  return Ctor ? new Ctor() : null;
+}
+
+export function speechSupported(): boolean {
+  return typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined';
+}
+
+// Aero's replies are plain text, but a few things still sound odd read aloud.
+export function cleanForSpeech(text: string): string {
+  return text
+    .replace(/https?:\/\/\S+/g, 'a link')
+    .replace(/(\d+)\s*°\s*F?/g, '$1 degrees')
+    .replace(/\s*[—–]\s*/g, ', ')
+    .replace(/[*_`#>]+/g, '')
+    .replace(/\s*\n+\s*/g, '. ')
+    .replace(/\.\s*\./g, '.')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+// Long utterances get cut off by some browsers, so speak a sentence or two at a time.
+export function splitForSpeech(text: string, maxLen = 180): string[] {
+  const sentences = text.match(/[^.!?]+[.!?]+["')\]]*\s*|[^.!?]+$/g) ?? [text];
+  const out: string[] = [];
+  let cur = '';
+  const push = () => { if (cur.trim()) out.push(cur.trim()); cur = ''; };
+  for (const raw of sentences) {
+    let s = raw.trim();
+    if (!s) continue;
+    while (s.length > maxLen) {
+      let cut = s.lastIndexOf(',', maxLen);
+      if (cut < maxLen / 2) cut = s.lastIndexOf(' ', maxLen);
+      if (cut <= 0) cut = maxLen;
+      push();
+      out.push(s.slice(0, cut + 1).trim());
+      s = s.slice(cut + 1).trim();
+    }
+    if ((cur + ' ' + s).trim().length > maxLen) push();
+    cur = (cur + ' ' + s).trim();
+  }
+  push();
+  return out;
+}
+
+const PREFERRED = /samantha|ava|allison|karen|daniel|moira|serena|google (us|uk) english|natural|premium|enhanced|siri/i;
+
+export function pickVoice(voices: SpeechSynthesisVoice[], lang: string): SpeechSynthesisVoice | undefined {
+  const base = lang.slice(0, 2).toLowerCase();
+  const same = voices.filter((v) => v.lang.toLowerCase().startsWith(base));
+  const pool = same.length > 0 ? same : voices;
+  return pool.find((v) => PREFERRED.test(v.name) && v.lang.toLowerCase() === lang.toLowerCase())
+    ?? pool.find((v) => PREFERRED.test(v.name))
+    ?? pool.find((v) => v.lang.toLowerCase() === lang.toLowerCase())
+    ?? pool[0];
+}
+
+let generation = 0;
+
+// Some browsers only allow speech that was started by a tap, so a tap on the
+// mic, send, or speaker button calls this first to make later replies allowed.
+export function unlockSpeech(): void {
+  if (!speechSupported()) return;
+  const u = new SpeechSynthesisUtterance('');
+  u.volume = 0;
+  window.speechSynthesis.speak(u);
+}
+
+export function stopSpeaking(): void {
+  generation++;
+  if (speechSupported()) window.speechSynthesis.cancel();
+}
+
+// Reads text aloud; `onState` reports when speaking starts and when it ends
+// (including when it's stopped early).
+export function speak(text: string, onState: (speaking: boolean) => void): void {
+  if (!speechSupported()) return;
+  const parts = splitForSpeech(cleanForSpeech(text));
+  if (parts.length === 0) return;
+  stopSpeaking();
+  const mine = generation;
+  const synth = window.speechSynthesis;
+  const lang = navigator.language || 'en-US';
+  const voice = pickVoice(synth.getVoices(), lang);
+  onState(true);
+  parts.forEach((part, i) => {
+    const u = new SpeechSynthesisUtterance(part);
+    if (voice) u.voice = voice;
+    u.lang = voice?.lang ?? lang;
+    u.rate = 1;
+    const finish = () => { if (generation === mine && i === parts.length - 1) onState(false); };
+    u.onend = finish;
+    u.onerror = () => { if (generation === mine) onState(false); };
+    synth.speak(u);
+  });
+}

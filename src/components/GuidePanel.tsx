@@ -2,12 +2,13 @@
 
 import { useEffect, useRef, useState, useTransition } from 'react';
 import AeroPlaneIcon from './AeroPlaneIcon';
-import { CalendarPlus, Send, X } from 'lucide-react';
+import { CalendarPlus, Mic, Send, Square, Volume2, VolumeX, X } from 'lucide-react';
 import { askGuide } from '@/app/guide/actions';
 import { Attraction } from '@/lib/types';
 import { GuideMessage, GuideSuggestion } from '@/lib/guide';
 import { CATEGORY_LABELS, formatDateFull, formatTime } from '@/lib/utils';
 import { useTrip } from './TripProvider';
+import { createRecognizer, recognitionSupported, speak, speechSupported, stopSpeaking, unlockSpeech, type Recognizer } from '@/lib/voice';
 
 interface ChatTurn extends GuideMessage {
   suggestions?: GuideSuggestion[];
@@ -36,13 +37,73 @@ export default function GuidePanel({
   const [isPending, startTransition] = useTransition();
   const endRef = useRef<HTMLDivElement>(null);
 
+  // Voice: tap the mic to talk (sends when you pause), and the speaker switch
+  // has Aero read its replies aloud. Both use the browser's own speech tools.
+  const [canListen] = useState(() => recognitionSupported());
+  const [canSpeak] = useState(() => speechSupported());
+  const [speakReplies, setSpeakReplies] = useState(() => {
+    try { return localStorage.getItem('aero-speak') === '1'; } catch { return false; }
+  });
+  const [listening, setListening] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const recognizer = useRef<Recognizer | null>(null);
+  const speakRepliesRef = useRef(speakReplies);
+  useEffect(() => { speakRepliesRef.current = speakReplies; }, [speakReplies]);
+  // Stop listening and talking if the panel closes.
+  useEffect(() => () => { recognizer.current?.abort(); stopSpeaking(); }, []);
+
+  const toggleSpeakReplies = () => {
+    const next = !speakReplies;
+    setSpeakReplies(next);
+    try { localStorage.setItem('aero-speak', next ? '1' : '0'); } catch {}
+    if (next) unlockSpeech();
+    else { stopSpeaking(); setSpeaking(false); }
+  };
+
+  const stopTalking = () => { stopSpeaking(); setSpeaking(false); };
+
+  const toggleListening = () => {
+    if (listening) { recognizer.current?.stop(); return; }
+    const rec = createRecognizer();
+    if (!rec) return;
+    stopTalking(); // don't listen to Aero's own voice
+    unlockSpeech();
+    setVoiceError(null);
+    rec.lang = navigator.language || 'en-US';
+    rec.continuous = false;
+    rec.interimResults = true;
+    let heard = '';
+    rec.onresult = (e) => {
+      let text = '';
+      for (let i = 0; i < e.results.length; i++) text += e.results[i][0].transcript;
+      heard = text.trim();
+      setInput(heard);
+    };
+    rec.onerror = (e) => {
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') setVoiceError('Microphone access is blocked. Allow it in your browser’s site settings to talk to Aero.');
+      else if (e.error === 'no-speech') setVoiceError('I didn’t hear anything. Tap the mic and try again.');
+      else if (e.error !== 'aborted') setVoiceError('Couldn’t use the microphone. Try again.');
+    };
+    rec.onend = () => {
+      setListening(false);
+      recognizer.current = null;
+      if (heard) sendRef.current(heard);
+    };
+    recognizer.current = rec;
+    try { rec.start(); setListening(true); } catch { setVoiceError('Couldn’t start the microphone.'); }
+  };
+
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [turns, isPending]);
 
+  const sendRef = useRef<(t: string) => void>(() => {});
   const send = (text: string) => {
     const content = text.trim();
     if (!content || isPending) return;
+    stopTalking();
+    if (speakRepliesRef.current) unlockSpeech();
     const next: ChatTurn[] = [...turns.filter((t) => !t.failed), { role: 'user', content }];
     setTurns(next);
     setInput('');
@@ -53,8 +114,11 @@ export default function GuidePanel({
           ? [...prev, { role: 'assistant', content: result.error, failed: true }]
           : [...prev, { role: 'assistant', content: result.reply, suggestions: result.suggestions, checked: result.checked }]
       );
+      if (!('error' in result) && speakRepliesRef.current) speak(result.reply, setSpeaking);
     });
   };
+
+  useEffect(() => { sendRef.current = send; });
 
   const firstEmptyDay = dates.find((d) => !attractions.some((a) => a.scheduled_date === d));
   const starters = [
@@ -71,9 +135,22 @@ export default function GuidePanel({
           <h2 className="text-sm font-bold text-gray-900 dark:text-gray-100">Aero</h2>
           <AeroPlaneIcon size={15} />
         </div>
+        <div className="flex items-center gap-1">
+          {canSpeak && (
+            <button
+              onClick={toggleSpeakReplies}
+              aria-pressed={speakReplies}
+              aria-label={speakReplies ? 'Turn off spoken replies' : 'Have Aero read replies aloud'}
+              title={speakReplies ? 'Aero reads replies aloud (tap to turn off)' : 'Have Aero read replies aloud'}
+              className={['rounded-lg p-1.5 transition-colors', speakReplies ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300' : 'text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'].join(' ')}
+            >
+              {speakReplies ? <Volume2 size={16} /> : <VolumeX size={16} />}
+            </button>
+          )}
         <button onClick={onClose} aria-label="Close Aero" className="rounded-lg p-1 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200">
           <X size={18} />
         </button>
+        </div>
       </div>
 
       <>
@@ -165,6 +242,20 @@ export default function GuidePanel({
             <div ref={endRef} />
           </div>
 
+          {(speaking || voiceError) && (
+            <div className="flex items-center justify-between gap-2 border-t border-gray-100 px-4 py-2 text-xs dark:border-gray-800">
+              {voiceError ? (
+                <p className="font-medium text-red-600 dark:text-red-400">{voiceError}</p>
+              ) : (
+                <>
+                  <span className="inline-flex items-center gap-1.5 text-blue-700 dark:text-blue-300"><Volume2 size={13} className="animate-pulse" /> Aero is speaking…</span>
+                  <button onClick={stopTalking} className="inline-flex items-center gap-1 rounded-lg border border-gray-200 px-2 py-1 font-semibold text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800">
+                    <Square size={10} fill="currentColor" /> Stop
+                  </button>
+                </>
+              )}
+            </div>
+          )}
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -184,9 +275,22 @@ export default function GuidePanel({
               rows={1}
               maxLength={2000}
               disabled={!chatEnabled}
-              placeholder={chatEnabled ? 'Ask about a day, a place, a plan…' : 'Chat is off'}
+              placeholder={listening ? 'Listening…' : chatEnabled ? 'Ask about a day, a place, a plan…' : 'Chat is off'}
               className="max-h-28 min-h-[40px] flex-1 resize-none placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600 disabled:opacity-60 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100"
             />
+            {canListen && (
+              <button
+                type="button"
+                onClick={toggleListening}
+                disabled={!chatEnabled || isPending}
+                aria-pressed={listening}
+                aria-label={listening ? 'Stop listening' : 'Talk to Aero'}
+                title={listening ? 'Listening… tap to stop' : 'Talk to Aero'}
+                className={['flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border transition-colors disabled:opacity-40', listening ? 'animate-pulse border-red-600 bg-red-600 text-white' : 'border-gray-200 text-gray-600 hover:border-blue-600 hover:text-blue-600 dark:border-gray-700 dark:text-gray-300'].join(' ')}
+              >
+                <Mic size={16} />
+              </button>
+            )}
             <button
               type="submit"
               disabled={!chatEnabled || isPending || !input.trim()}
