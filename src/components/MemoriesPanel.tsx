@@ -365,9 +365,11 @@ export default function MemoriesPanel({ tripId, onClose }: { tripId: string; onC
             <ImagePlus size={14} /> Add photos
           </button>
           <input ref={fileInput} type="file" accept="image/*" multiple className="hidden" onChange={(e) => { void add(e.target.files); e.target.value = ''; }} />
-          <p className="min-w-0 text-[11px] text-gray-400 dark:text-gray-500">
-            {busy ?? (isOnline ? 'Photos with a location appear on the map.' : "You're offline — photos upload when you're back online.")}
-          </p>
+          {(busy || !isOnline) && (
+            <p className="min-w-0 text-[11px] text-gray-400 dark:text-gray-500">
+              {busy ?? "You're offline — photos upload when you're back online."}
+            </p>
+          )}
         </div>
         {(guesses.length > 0 || needChoice > 0) && (
           <div className="mx-4 mb-3 flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs dark:border-amber-800 dark:bg-amber-950/40">
