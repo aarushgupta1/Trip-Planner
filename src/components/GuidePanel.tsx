@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useTransition } from 'react';
 import AeroPlaneIcon from './AeroPlaneIcon';
-import { CalendarPlus, Mic, Send, Square, Volume2, VolumeX, X } from 'lucide-react';
+import { AudioLines, CalendarPlus, Mic, Send, Square, Volume2, VolumeX, X } from 'lucide-react';
 import { askGuide } from '@/app/guide/actions';
 import { Attraction } from '@/lib/types';
 import { GuideMessage, GuideSuggestion } from '@/lib/guide';
@@ -37,21 +37,33 @@ export default function GuidePanel({
   const [isPending, startTransition] = useTransition();
   const endRef = useRef<HTMLDivElement>(null);
 
-  // Voice: tap the mic to talk (sends when you pause), and the speaker switch
-  // has Aero read its replies aloud. Both use the browser's own speech tools.
+  // Voice, using the browser's own speech tools:
+  //  - Dictation (the mic): your words are typed into the box as you speak, and
+  //    you send the message yourself.
+  //  - Voice mode: a hands-free conversation. Aero listens, sends when you
+  //    pause, reads its answer aloud, then listens again until you end it.
+  //  - The speaker switch makes Aero read replies aloud when you type.
+  type Mode = 'off' | 'dictate' | 'voice';
   const [canListen] = useState(() => recognitionSupported());
   const [canSpeak] = useState(() => speechSupported());
   const [speakReplies, setSpeakReplies] = useState(() => {
     try { return localStorage.getItem('aero-speak') === '1'; } catch { return false; }
   });
+  const [mode, setModeState] = useState<Mode>('off');
   const [listening, setListening] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
+  const modeRef = useRef<Mode>('off');
   const recognizer = useRef<Recognizer | null>(null);
+  const silentTurns = useRef(0);
+  const inputRef = useRef('');
   const speakRepliesRef = useRef(speakReplies);
-  useEffect(() => { speakRepliesRef.current = speakReplies; }, [speakReplies]);
+  const listenRef = useRef<(kind: 'dictate' | 'voice') => void>(() => {});
+  const sendRef = useRef<(t: string) => void>(() => {});
+  useEffect(() => { speakRepliesRef.current = speakReplies; inputRef.current = input; });
+  const setMode = (m: Mode) => { modeRef.current = m; setModeState(m); };
   // Stop listening and talking if the panel closes.
-  useEffect(() => () => { recognizer.current?.abort(); stopSpeaking(); }, []);
+  useEffect(() => () => { modeRef.current = 'off'; recognizer.current?.abort(); stopSpeaking(); }, []);
 
   const toggleSpeakReplies = () => {
     const next = !speakReplies;
@@ -63,46 +75,90 @@ export default function GuidePanel({
 
   const stopTalking = () => { stopSpeaking(); setSpeaking(false); };
 
-  const toggleListening = () => {
-    if (listening) { recognizer.current?.stop(); return; }
+  const listen = (kind: 'dictate' | 'voice') => {
     const rec = createRecognizer();
-    if (!rec) return;
-    stopTalking(); // don't listen to Aero's own voice
-    unlockSpeech();
-    setVoiceError(null);
+    if (!rec) { setMode('off'); return; }
     rec.lang = navigator.language || 'en-US';
-    rec.continuous = false;
+    rec.continuous = kind === 'dictate';
     rec.interimResults = true;
+    const base = kind === 'dictate' ? inputRef.current.trim() : '';
     let heard = '';
     rec.onresult = (e) => {
       let text = '';
       for (let i = 0; i < e.results.length; i++) text += e.results[i][0].transcript;
       heard = text.trim();
-      setInput(heard);
+      setInput(kind === 'dictate' ? (base ? `${base} ` : '') + heard : heard);
     };
     rec.onerror = (e) => {
-      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') setVoiceError('Microphone access is blocked. Allow it in your browser’s site settings to talk to Aero.');
-      else if (e.error === 'no-speech') setVoiceError('I didn’t hear anything. Tap the mic and try again.');
-      else if (e.error !== 'aborted') setVoiceError('Couldn’t use the microphone. Try again.');
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+        setVoiceError('Microphone access is blocked. Allow it in your browser’s site settings to talk to Aero.');
+        setMode('off');
+      } else if (e.error !== 'no-speech' && e.error !== 'aborted') {
+        setVoiceError('Couldn’t use the microphone. Try again.');
+        setMode('off');
+      }
     };
     rec.onend = () => {
       setListening(false);
       recognizer.current = null;
+      if (modeRef.current !== kind) return; // you ended it
+      if (heard) silentTurns.current = 0;
+      else if (++silentTurns.current >= 3) {
+        setMode('off');
+        setVoiceError(kind === 'voice' ? 'Voice mode ended because I didn’t hear anything.' : 'Dictation stopped because I didn’t hear anything.');
+        return;
+      }
+      if (kind === 'dictate') { listenRef.current('dictate'); return; } // the browser stops after a pause; carry on
       if (heard) sendRef.current(heard);
+      else listenRef.current('voice');
     };
     recognizer.current = rec;
-    try { rec.start(); setListening(true); } catch { setVoiceError('Couldn’t start the microphone.'); }
+    try { rec.start(); setListening(true); } catch { setVoiceError('Couldn’t start the microphone.'); setMode('off'); }
+  };
+
+  const endVoice = () => {
+    setMode('off');
+    recognizer.current?.abort();
+    setListening(false);
+  };
+
+  const toggleDictation = () => {
+    if (mode === 'dictate') { endVoice(); return; }
+    if (mode === 'voice') endVoice();
+    stopTalking();
+    unlockSpeech();
+    setVoiceError(null);
+    silentTurns.current = 0;
+    setMode('dictate');
+    listen('dictate');
+  };
+
+  const toggleVoiceMode = () => {
+    if (mode === 'voice') { endVoice(); stopTalking(); return; }
+    if (mode === 'dictate') endVoice();
+    stopTalking();
+    unlockSpeech();
+    setVoiceError(null);
+    silentTurns.current = 0;
+    setMode('voice');
+    listen('voice');
+  };
+
+  // In voice mode, cut Aero off and speak your next turn.
+  const interrupt = () => {
+    stopTalking();
+    if (modeRef.current === 'voice') listen('voice');
   };
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [turns, isPending]);
 
-  const sendRef = useRef<(t: string) => void>(() => {});
   const send = (text: string) => {
     const content = text.trim();
     if (!content || isPending) return;
     stopTalking();
+    if (modeRef.current === 'dictate') endVoice();
     if (speakRepliesRef.current) unlockSpeech();
     const next: ChatTurn[] = [...turns.filter((t) => !t.failed), { role: 'user', content }];
     setTurns(next);
@@ -114,11 +170,22 @@ export default function GuidePanel({
           ? [...prev, { role: 'assistant', content: result.error, failed: true }]
           : [...prev, { role: 'assistant', content: result.reply, suggestions: result.suggestions, checked: result.checked }]
       );
-      if (!('error' in result) && speakRepliesRef.current) speak(result.reply, setSpeaking);
+      const inVoice = modeRef.current === 'voice';
+      if ('error' in result) {
+        if (inVoice) listenRef.current('voice');
+      } else if (inVoice) {
+        // Read the answer, then listen for your next question.
+        speak(result.reply, (on) => {
+          setSpeaking(on);
+          if (!on && modeRef.current === 'voice') listenRef.current('voice');
+        });
+      } else if (speakRepliesRef.current) {
+        speak(result.reply, setSpeaking);
+      }
     });
   };
 
-  useEffect(() => { sendRef.current = send; });
+  useEffect(() => { sendRef.current = send; listenRef.current = listen; });
 
   const firstEmptyDay = dates.find((d) => !attractions.some((a) => a.scheduled_date === d));
   const starters = [
@@ -242,7 +309,26 @@ export default function GuidePanel({
             <div ref={endRef} />
           </div>
 
-          {(speaking || voiceError) && (
+          {mode === 'voice' ? (
+            <div className="flex items-center justify-between gap-3 border-t border-gray-100 bg-blue-50/60 px-4 py-3 text-sm dark:border-gray-800 dark:bg-blue-950/20">
+              <span className="inline-flex min-w-0 items-center gap-2 text-blue-800 dark:text-blue-200">
+                <span className="flex h-4 items-end gap-0.5" aria-hidden>
+                  {[0, 1, 2, 3].map((i) => (
+                    <span key={i} className={['w-0.5 rounded-full bg-current', listening || speaking ? 'animate-pulse' : 'opacity-40'].join(' ')} style={{ height: `${6 + ((i * 5) % 9)}px`, animationDelay: `${i * 140}ms` }} />
+                  ))}
+                </span>
+                <span className="truncate font-medium">
+                  {speaking ? 'Aero is speaking…' : isPending ? 'Thinking…' : listening ? (input ? input : 'Listening…') : 'Getting ready…'}
+                </span>
+              </span>
+              <span className="flex shrink-0 items-center gap-1.5">
+                {speaking && (
+                  <button onClick={interrupt} className="rounded-lg border border-blue-200 px-2.5 py-1 text-xs font-semibold text-blue-800 hover:bg-blue-100 dark:border-blue-800 dark:text-blue-200 dark:hover:bg-blue-900/40">Interrupt</button>
+                )}
+                <button onClick={toggleVoiceMode} className="rounded-lg bg-blue-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-blue-700">End</button>
+              </span>
+            </div>
+          ) : (speaking || voiceError) && (
             <div className="flex items-center justify-between gap-2 border-t border-gray-100 px-4 py-2 text-xs dark:border-gray-800">
               {voiceError ? (
                 <p className="font-medium text-red-600 dark:text-red-400">{voiceError}</p>
@@ -275,20 +361,33 @@ export default function GuidePanel({
               rows={1}
               maxLength={2000}
               disabled={!chatEnabled}
-              placeholder={listening ? 'Listening…' : chatEnabled ? 'Ask about a day, a place, a plan…' : 'Chat is off'}
+              placeholder={mode === 'voice' ? 'Voice mode is on' : mode === 'dictate' ? 'Listening… tap the mic when you’re done' : chatEnabled ? 'Ask about a day, a place, a plan…' : 'Chat is off'}
               className="max-h-28 min-h-[40px] flex-1 resize-none placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600 disabled:opacity-60 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100"
             />
             {canListen && (
               <button
                 type="button"
-                onClick={toggleListening}
-                disabled={!chatEnabled || isPending}
-                aria-pressed={listening}
-                aria-label={listening ? 'Stop listening' : 'Talk to Aero'}
-                title={listening ? 'Listening… tap to stop' : 'Talk to Aero'}
-                className={['flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border transition-colors disabled:opacity-40', listening ? 'animate-pulse border-red-600 bg-red-600 text-white' : 'border-gray-200 text-gray-600 hover:border-blue-600 hover:text-blue-600 dark:border-gray-700 dark:text-gray-300'].join(' ')}
+                onClick={toggleDictation}
+                disabled={!chatEnabled || mode === 'voice'}
+                aria-pressed={mode === 'dictate'}
+                aria-label={mode === 'dictate' ? 'Stop dictating' : 'Dictate a message'}
+                title={mode === 'dictate' ? 'Listening… tap to stop. You send it yourself.' : 'Dictate: speak your message, then send it yourself'}
+                className={['flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border transition-colors disabled:opacity-40', mode === 'dictate' ? 'animate-pulse border-red-600 bg-red-600 text-white' : 'border-gray-200 text-gray-600 hover:border-blue-600 hover:text-blue-600 dark:border-gray-700 dark:text-gray-300'].join(' ')}
               >
                 <Mic size={16} />
+              </button>
+            )}
+            {canListen && canSpeak && (
+              <button
+                type="button"
+                onClick={toggleVoiceMode}
+                disabled={!chatEnabled}
+                aria-pressed={mode === 'voice'}
+                aria-label={mode === 'voice' ? 'End voice mode' : 'Start voice mode'}
+                title={mode === 'voice' ? 'End voice mode' : 'Voice mode: talk with Aero hands-free'}
+                className={['flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border transition-colors disabled:opacity-40', mode === 'voice' ? 'border-blue-600 bg-blue-600 text-white' : 'border-gray-200 text-gray-600 hover:border-blue-600 hover:text-blue-600 dark:border-gray-700 dark:text-gray-300'].join(' ')}
+              >
+                <AudioLines size={16} />
               </button>
             )}
             <button

@@ -102,9 +102,8 @@ export function stopSpeaking(): void {
 // Reads text aloud; `onState` reports when speaking starts and when it ends
 // (including when it's stopped early).
 export function speak(text: string, onState: (speaking: boolean) => void): void {
-  if (!speechSupported()) return;
-  const parts = splitForSpeech(cleanForSpeech(text));
-  if (parts.length === 0) return;
+  const parts = speechSupported() ? splitForSpeech(cleanForSpeech(text)) : [];
+  if (parts.length === 0) { onState(false); return; } // nothing to say
   stopSpeaking();
   const mine = generation;
   const synth = window.speechSynthesis;
