@@ -1,6 +1,5 @@
 'use client';
 
-import dynamic from 'next/dynamic';
 import {
   DndContext,
   DragEndEvent,
@@ -66,12 +65,11 @@ import NotificationsMenu from './NotificationsMenu';
 import FlightPathIcon from './FlightPathIcon';
 import TimeLabels from './TimeLabels';
 import TodayScreen from './TodayScreen';
-import { Pencil, PanelLeftOpen, WifiOff, CalendarDays, ArrowRight, ChevronDown, Clock, Luggage, Camera, Plane, Map as MapIcon, ListChecks } from 'lucide-react';
+import { X, Pencil, PanelLeftOpen, WifiOff, CalendarDays, ArrowRight, ChevronDown, Clock, Luggage, Camera, Plane, ListChecks } from 'lucide-react';
 
 // Leaflet touches `window`/`document` at import time, so it can only ever
 // load on the client — ssr: false keeps it (and its CSS) out of the server
 // render entirely instead of crashing it.
-const MapView = dynamic(() => import('./MapView'), { ssr: false });
 
 function pageForDate(dates: string[], date: string, daysPerPage: number): number {
   const idx = dates.indexOf(date);
@@ -148,6 +146,44 @@ function TempToggle() {
   );
 }
 
+const TRIP_PAD_KEY = '0001-01-01';
+
+// One notepad for the whole trip, pinned bottom right. Opens as a small card.
+function TravelPad({ value, onChange, onCommit, right, bottom }: { value: string; onChange: (v: string) => void; onCommit: (v: string) => void; right: number; bottom: number }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="fixed z-40 flex flex-col items-end gap-2 max-sm:!right-3" style={{ right, bottom }}>
+      {open && (
+        <div className="w-72 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-gray-200 bg-white p-3 shadow-xl dark:border-gray-700 dark:bg-gray-900">
+          <div className="mb-1.5 flex items-center justify-between">
+            <span className="text-xs font-semibold text-gray-700 dark:text-gray-200">Travelpad</span>
+            <button onClick={() => { onCommit(value); setOpen(false); }} aria-label="Close travelpad" className="rounded p-0.5 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"><X size={14} /></button>
+          </div>
+          <textarea
+            autoFocus
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            onBlur={(e) => onCommit(e.target.value)}
+            rows={8}
+            placeholder="Notes for the whole trip…"
+            className="w-full resize-none rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-2 text-xs leading-relaxed text-gray-700 outline-none focus:ring-2 focus:ring-blue-500 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200"
+          />
+        </div>
+      )}
+      <button
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        className="flex items-center gap-1.5 rounded-full border border-gray-200 bg-white px-3.5 py-2 text-xs font-semibold text-gray-600 shadow-md transition-transform hover:scale-105 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300"
+        title="Trip notes"
+      >
+        <Pencil size={12} />
+        Travelpad
+        {value.trim() && <span className="h-1.5 w-1.5 rounded-full bg-blue-600" aria-hidden />}
+      </button>
+    </div>
+  );
+}
+
 function HomeChip({ name, weather, label, arriving = false }: { name: string; weather: DayWeather | null; label: string; arriving?: boolean }) {
   const unit = useTempUnit();
   const info = weather ? weatherCodeInfo(weather.code) : null;
@@ -175,17 +211,13 @@ function HomeChip({ name, weather, label, arriving = false }: { name: string; we
 }
 
 function DayHeader({
-  date, homeWeather, note, onNoteChange, onNoteCommit, weather, onOpenMap, onOpenHourly, hourlyActive, hourlyLoading, dimmed, readOnly, isToday, prevDate,
+  date, homeWeather, weather, onOpenHourly, hourlyActive, hourlyLoading, dimmed, readOnly, isToday, prevDate,
 }: {
   date: string;
   homeWeather?: HomeWeather;
   // The day before this one on screen (undefined for the first visible day).
   prevDate?: string;
-  note: string;
-  onNoteChange: (v: string) => void;
-  onNoteCommit: (v: string) => void;
   weather?: DayWeather[];
-  onOpenMap: () => void;
   onOpenHourly: (city?: string) => void; // city = cityKey, when the day has several
   hourlyActive: boolean;
   hourlyLoading: boolean;
@@ -195,7 +227,6 @@ function DayHeader({
 }) {
   const { weekday, monthDay } = formatDate(date);
   const unit = useTempUnit();
-  const [editing, setEditing] = useState(false);
   // On a day spent in more than one place, "Hourly weather" first asks which.
   const [choosingCity, setChoosingCity] = useState(false);
   const chooserRef = useRef<HTMLDivElement>(null);
@@ -355,44 +386,6 @@ function DayHeader({
           </div>
         )}
       </div>
-      <div className="px-1.5 pb-1.5">
-        {/* Map for just this day */}
-        <button
-          onClick={onOpenMap}
-          className="mb-0.5 flex w-full items-center gap-1 rounded px-1.5 py-0.5 text-left text-[9px] font-medium text-gray-400 hover:bg-gray-100 hover:text-gray-600 dark:text-gray-500 dark:hover:bg-gray-800 dark:hover:text-gray-300 transition-colors"
-          title="See this day on a map"
-        >
-          <MapIcon size={9} />
-          See this day on a map
-        </button>
-        {editing ? (
-          <textarea
-            autoFocus
-            value={note}
-            onChange={(e) => onNoteChange(e.target.value)}
-            onBlur={(e) => { setEditing(false); onNoteCommit(e.target.value); }}
-            rows={2}
-            placeholder="Travelpad for this day…"
-            className="w-full text-[9px] text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-800 border border-blue-200 dark:border-blue-800 rounded px-1.5 py-1 outline-none resize-none leading-tight placeholder-gray-300 dark:placeholder-gray-600 shadow-sm"
-          />
-        ) : (
-          <button
-            onClick={() => !readOnly && setEditing(true)}
-            disabled={readOnly}
-            className="group w-full text-left text-[9px] leading-tight rounded px-1.5 py-0.5 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors disabled:cursor-default disabled:hover:bg-transparent"
-          >
-            {note && (
-              <span className="text-gray-500 dark:text-gray-400 whitespace-pre-wrap block mb-0.5">{note}</span>
-            )}
-            {!readOnly && (
-              <span className="flex items-center gap-1 text-gray-300 dark:text-gray-600 italic group-hover:text-gray-400 dark:group-hover:text-gray-500 transition-colors">
-                <Pencil size={8} />
-                Travelpad
-              </span>
-            )}
-          </button>
-        )}
-      </div>
     </div>
   );
 }
@@ -448,8 +441,6 @@ export default function CalendarBoard({
   >(null);
   const [currentPage, setCurrentPage] = useState(0);
   const [createSlot, setCreateSlot] = useState<{ date: string; time: string } | null>(null);
-  // The day whose map is open (null = closed).
-  const [mapDate, setMapDate] = useState<string | null>(null);
   // The day whose hourly weather is open (null = closed).
   const [hourlyDate, setHourlyDate] = useState<string | null>(null);
   const [hourly, setHourly] = useState<HourlyWeather[] | null>(null);
@@ -746,14 +737,19 @@ export default function CalendarBoard({
     setPendingDeletes((prev) => [...prev, { id: deleted.id, kind: 'hotel', name: deleted.name, data: deleted, timeoutId }]);
   };
 
-  const updateDayNote = (date: string, text: string) => {
-    setDayNotes((prev) => ({ ...prev, [date]: text }));
-  };
-
-  const commitDayNote = (date: string, text: string) => {
+  // One travelpad for the whole trip, stored as a note under a fixed date key.
+  // Notes written on individual days before are shown here too until the pad is edited.
+  const legacyPad = Object.entries(dayNotes)
+    .filter(([d, n]) => d !== TRIP_PAD_KEY && n.trim())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([d, n]) => `${formatDate(d).monthDay}: ${n.trim()}`)
+    .join('\n');
+  const padText = dayNotes[TRIP_PAD_KEY] ?? legacyPad;
+  const updatePad = (text: string) => setDayNotes((prev) => ({ ...prev, [TRIP_PAD_KEY]: text }));
+  const commitPad = (text: string) => {
     startTransition(async () => {
       try {
-        await upsertDayNoteOffline(trip.id, date, text, getEditorName());
+        await upsertDayNoteOffline(trip.id, TRIP_PAD_KEY, text, getEditorName());
       } catch {
         setToastMsg("Couldn't save your travelpad — check your connection and try again.");
       }
@@ -1094,6 +1090,7 @@ export default function CalendarBoard({
               </div>
               <SyncStatus sync={sync} isOnline={isOnline} />
             </div>
+            <TravelPad value={padText} onChange={updatePad} onCommit={commitPad} right={20 + dockRight} bottom={40 + dockBottom} />
             {!isOnline && (
               <div className="flex items-center justify-center gap-2 bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200 dark:border-amber-800 px-3 py-1.5 text-amber-800 dark:text-amber-300 text-xs shrink-0">
                 <WifiOff size={13} className="shrink-0" />
@@ -1258,16 +1255,12 @@ export default function CalendarBoard({
                   key={date}
                   date={date}
                   prevDate={TRIP_DATES[currentPage * daysPerPage + i - 1]}
-                  note={dayNotes[date] ?? ''}
                   weather={weather[date]}
                   homeWeather={homeWeather}
-                  onOpenMap={() => setMapDate(date)}
                   onOpenHourly={(city) => toggleHourly(date, city)}
                   hourlyActive={hourlyVisible && hourlyDate === date}
                   hourlyLoading={hourlyVisible && hourlyDate === date && !hourly}
                   dimmed={hourlyVisible && hourlyDate !== date}
-                  onNoteChange={(v) => updateDayNote(date, v)}
-                  onNoteCommit={(v) => commitDayNote(date, v)}
                   readOnly={false}
                   isToday={date === now?.date}
                 />
@@ -1419,15 +1412,6 @@ export default function CalendarBoard({
             setCreateSlot(null);
             setGuideSuggestion(null);
           }}
-        />
-      )}
-
-      {mapDate && (
-        <MapView
-          attractions={attractions}
-          hotels={hotels}
-          initialDate={mapDate}
-          onClose={() => setMapDate(null)}
         />
       )}
 

@@ -1,26 +1,23 @@
 'use client';
 
-import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Camera, ChevronDown, ChevronLeft, ChevronRight, Download, ImagePlus, Link2, MapPin, Share2, Trash2, X } from 'lucide-react';
+import { Camera, ChevronLeft, ChevronRight, Download, ImagePlus, Link2, Share2, Trash2, X } from 'lucide-react';
 import { getSupabaseClient } from '@/lib/supabase';
-import { getPhotos, deletePhoto, placePhotos, getAlbumLink, createAlbumLink, revokeAlbumLink } from '@/app/photos/actions';
+import { getPhotos, deletePhoto, getAlbumLink, createAlbumLink, revokeAlbumLink } from '@/app/photos/actions';
 import { addPhotoOffline, getEngine } from '@/lib/offline/client';
 import { getOfflineStore } from '@/lib/offline/store';
 import { readSnapshot, writeSnapshot } from '@/lib/offline/snapshot';
 import { preparePhoto, type PhotoJob } from '@/lib/photoUpload';
-import { groupByDay, photoDay, MAX_PHOTOS_PER_TRIP, type Photo } from '@/lib/photos';
+import { groupByDay, MAX_PHOTOS_PER_TRIP, type Photo } from '@/lib/photos';
 import { formatDateFull } from '@/lib/utils';
 import { ZipBuilder } from '@/lib/zip';
 import { useTrip } from './TripProvider';
 import { useOnlineStatus } from '@/lib/useOnlineStatus';
 
-const MemoryMap = dynamic(() => import('./MemoryMap'), { ssr: false });
-
-// The trip's shared photo album, with every photo that has a location pinned
-// on a map. Photos added offline wait on this device and upload later.
+// The trip's shared photo album. Photos added offline wait on this device
+// and upload later.
 export default function MemoriesPanel({ tripId, onClose }: { tripId: string; onClose: () => void }) {
-  const { trip, dates, getCityForDate, getCitiesForDate } = useTrip();
+  const { trip } = useTrip();
   const isOnline = useOnlineStatus();
   const [photos, setPhotos] = useState<Photo[] | null>(null);
   const [pending, setPending] = useState<Photo[]>([]);
@@ -28,13 +25,11 @@ export default function MemoriesPanel({ tripId, onClose }: { tripId: string; onC
   const [error, setError] = useState<string | null>(null);
   const [zipping, setZipping] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null); // photo id in the viewer
-  const [focus, setFocus] = useState<Photo | null>(null);
   const objectUrls = useRef<string[]>([]);
   const [canShareFiles] = useState(() => typeof navigator !== 'undefined' && typeof navigator.canShare === 'function' && typeof navigator.share === 'function');
   const [linkOpen, setLinkOpen] = useState(false);
   const [link, setLink] = useState<{ token: string | null; isOwner: boolean } | null>(null);
   const [copied, setCopied] = useState(false);
-  const [mapOpen, setMapOpen] = useState(true);
   const fileInput = useRef<HTMLInputElement>(null);
 
   // Photos still waiting on this device, shown straight away.
@@ -129,7 +124,6 @@ export default function MemoriesPanel({ tripId, onClose }: { tripId: string; onC
   };
 
   const all = [...(photos ?? []).filter((p) => !pending.some((q) => q.id === p.id)), ...pending];
-  const located = all.filter((p) => p.lat != null && p.lng != null);
   const groups = groupByDay(all);
   const flat = groups.flatMap((g) => g.photos);
   const viewing = open ? flat.find((p) => p.id === open) ?? null : null;
@@ -299,32 +293,6 @@ export default function MemoriesPanel({ tripId, onClose }: { tripId: string; onC
     else step(0);
   };
 
-  const center = getCityForDate(dates[0]);
-
-  // A photo with no GPS can be pinned to the city you were in on the day it
-  // was taken (only your own photos, and only for days within the trip).
-  // A day can belong to more than one city (a travel day or day trip); then
-  // there's no single right answer, so the person picks.
-  const candidatesFor = (p: Photo) => {
-    if (p.lat != null || !p.mine || p.pending) return [];
-    const day = photoDay(p.takenAt);
-    if (!day || !dates.includes(day)) return [];
-    return getCitiesForDate(day).map((c) => ({ id: p.id, lat: c.lat, lng: c.lng, name: c.name }));
-  };
-  // Only unambiguous photos are pinned in bulk.
-  const guesses = all.map(candidatesFor).filter((c) => c.length === 1).map((c) => c[0]);
-  const needChoice = all.map(candidatesFor).filter((c) => c.length > 1).length;
-  const [placing, setPlacing] = useState(false);
-  const placeByDate = async (items: { id: string; lat: number; lng: number }[]) => {
-    if (!isOnline) { setError('Placing photos needs a connection.'); return; }
-    setError(null);
-    setPlacing(true);
-    const r = await placePhotos(items.map(({ id, lat, lng }) => ({ id, lat, lng }))).catch(() => ({ error: "Couldn't place those photos." }));
-    setPlacing(false);
-    if ('error' in r) setError(r.error);
-    else await refresh();
-  };
-
   return (
     <>
       <div className="flex items-center justify-between border-b border-gray-100 px-4 py-3 dark:border-gray-800">
@@ -371,7 +339,7 @@ export default function MemoriesPanel({ tripId, onClose }: { tripId: string; onC
                   <p className="text-gray-400">Loading…</p>
                 ) : link.token ? (
                   <>
-                    <p className="mb-2 text-gray-500 dark:text-gray-400">Anyone with this link can view the photos (not their locations), without an account.</p>
+                    <p className="mb-2 text-gray-500 dark:text-gray-400">Anyone with this link can view the photos without an account.</p>
                     <div className="flex gap-2">
                       <input readOnly value={albumUrl} onFocus={(e) => e.currentTarget.select()} aria-label="Album link" className="min-w-0 flex-1 rounded-lg border border-gray-200 bg-white px-2 py-1.5 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100" />
                       <button type="button" onClick={() => void copyLink()} className="rounded-lg bg-blue-600 px-3 font-semibold text-white hover:bg-blue-700">{copied ? 'Copied' : 'Copy'}</button>
@@ -382,7 +350,7 @@ export default function MemoriesPanel({ tripId, onClose }: { tripId: string; onC
                   </>
                 ) : link.isOwner ? (
                   <>
-                    <p className="mb-2 text-gray-500 dark:text-gray-400">Make a link that lets anyone view this trip&apos;s photos (not their locations), without an account. You can turn it off any time.</p>
+                    <p className="mb-2 text-gray-500 dark:text-gray-400">Make a link that lets anyone view this trip&apos;s photos without an account. You can turn it off any time.</p>
                     <button type="button" onClick={() => void makeLink()} className="rounded-lg bg-blue-600 px-3 py-1.5 font-semibold text-white hover:bg-blue-700">Create link</button>
                   </>
                 ) : (
@@ -392,24 +360,6 @@ export default function MemoriesPanel({ tripId, onClose }: { tripId: string; onC
             )}
           </div>
         )}
-        {located.length > 0 && (
-          <>
-            <button
-              type="button"
-              onClick={() => setMapOpen((v) => !v)}
-              aria-expanded={mapOpen}
-              className="flex w-full items-center justify-between border-b border-gray-100 px-4 py-2 text-xs font-semibold text-gray-600 hover:bg-gray-50 dark:border-gray-800 dark:text-gray-300 dark:hover:bg-gray-800/60"
-            >
-              <span className="inline-flex items-center gap-1.5"><MapPin size={13} className="text-blue-600" /> Map · {located.length} {located.length === 1 ? 'photo' : 'photos'} placed</span>
-              <ChevronDown size={14} className={['transition-transform', mapOpen ? 'rotate-180' : ''].join(' ')} />
-            </button>
-            {/* Stays mounted when folded away, so the map keeps its place. */}
-            <div className={['relative isolate z-0 overflow-hidden bg-gray-100 transition-[height] duration-300', mapOpen ? 'h-60 border-b border-gray-100 dark:border-gray-800' : 'h-0'].join(' ')}>
-              <MemoryMap photos={located} fallbackCenter={center} focus={focus} onOpen={(p) => setOpen(p.id)} />
-            </div>
-          </>
-        )}
-
         <div className="flex items-center gap-3 px-4 py-3">
           <button
             type="button"
@@ -426,21 +376,6 @@ export default function MemoriesPanel({ tripId, onClose }: { tripId: string; onC
             </p>
           )}
         </div>
-        {(guesses.length > 0 || needChoice > 0) && (
-          <div className="mx-4 mb-3 flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs dark:border-amber-800 dark:bg-amber-950/40">
-            <p className="text-amber-900 dark:text-amber-200">
-              {guesses.length > 0
-                ? `${guesses.length} of your ${guesses.length === 1 ? 'photo has' : 'photos have'} no location. Pin ${guesses.length === 1 ? 'it' : 'them'} roughly, using the city you were in that day?`
-                : `${needChoice} of your ${needChoice === 1 ? 'photo has' : 'photos have'} no location.`}
-              {needChoice > 0 && ` ${needChoice === 1 ? 'One was' : `${needChoice} were`} taken on a day with more than one city, so open ${needChoice === 1 ? 'it' : 'them'} to choose.`}
-            </p>
-            {guesses.length > 0 && (
-              <button type="button" disabled={placing} onClick={() => void placeByDate(guesses)} className="shrink-0 rounded-lg bg-amber-500 px-3 py-1.5 font-semibold text-white hover:bg-amber-600 disabled:opacity-50">
-                {placing ? 'Placing…' : 'Pin them'}
-              </button>
-            )}
-          </div>
-        )}
         {error && <p className="px-4 pb-2 text-xs font-medium text-red-600 dark:text-red-400">{error}</p>}
 
         <div className="px-4 pb-6">
@@ -459,12 +394,11 @@ export default function MemoriesPanel({ tripId, onClose }: { tripId: string; onC
                     <button
                       key={p.id}
                       type="button"
-                      onClick={() => { setOpen(p.id); if (p.lat != null) setFocus(p); }}
+                      onClick={() => setOpen(p.id)}
                       className="group relative aspect-square overflow-hidden rounded-lg bg-gray-100 dark:bg-gray-800"
                     >
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img src={p.thumbUrl} alt="" loading="lazy" className="h-full w-full object-cover transition-transform group-hover:scale-105" />
-                      {p.lat == null && <span className="absolute bottom-1 left-1 rounded bg-black/50 px-1 text-[9px] text-white">no location</span>}
                       {p.pending && <span className="absolute right-1 top-1 rounded bg-amber-500 px-1 text-[9px] font-semibold text-white">waiting</span>}
                     </button>
                   ))}
@@ -481,7 +415,6 @@ export default function MemoriesPanel({ tripId, onClose }: { tripId: string; onC
             <div className="flex items-center justify-between px-3 py-2 text-white">
               <span className="text-xs text-white/70">
                 {viewIdx + 1} / {flat.length}
-                {viewing.lat != null && <span className="ml-2 inline-flex items-center gap-1"><MapPin size={11} /> on the map</span>}
               </span>
               <div className="flex items-center gap-1">
                 {canShareFiles && (
@@ -521,21 +454,6 @@ export default function MemoriesPanel({ tripId, onClose }: { tripId: string; onC
               {viewIdx > 0 && <button onClick={() => step(-1)} aria-label="Previous photo" className="absolute left-2 rounded-full bg-black/40 p-2 text-white hover:bg-black/60"><ChevronLeft size={20} /></button>}
               {viewIdx < flat.length - 1 && <button onClick={() => step(1)} aria-label="Next photo" className="absolute right-2 rounded-full bg-black/40 p-2 text-white hover:bg-black/60"><ChevronRight size={20} /></button>}
             </div>
-            {(() => {
-              const options = candidatesFor(viewing);
-              return options.length > 0 ? (
-                <div className="flex flex-wrap items-center justify-center gap-2 px-4 pb-2 text-xs text-white/80">
-                  <span>No location{options.length > 1 ? ' · which city?' : ''}</span>
-                  {options.map((g) => (
-                    <button key={g.name} onClick={() => void placeByDate([g])} disabled={placing} className="rounded-full bg-white/15 px-3 py-1 font-semibold text-white hover:bg-white/25 disabled:opacity-50">
-                      {placing ? 'Placing…' : `Pin near ${g.name}`}
-                    </button>
-                  ))}
-                </div>
-              ) : viewing.approx ? (
-                <p className="px-4 pb-1 text-center text-[11px] text-amber-300">Approximate: pinned by the day it was taken</p>
-              ) : null;
-            })()}
             {viewing.takenAt && <p className="px-4 py-2 text-center text-xs text-white/70">{formatDateFull(viewing.takenAt.slice(0, 10))} · {viewing.takenAt.slice(11, 16)}</p>}
           </div>
         )}

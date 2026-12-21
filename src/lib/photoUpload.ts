@@ -37,8 +37,9 @@ export async function preparePhoto(tripId: string, file: File): Promise<PhotoJob
     tripId,
     full: full.blob,
     thumb: thumb.blob,
-    lat: exif.lat ?? null,
-    lng: exif.lng ?? null,
+    // Photos aren't placed on a map, so any GPS data in the file is ignored.
+    lat: null,
+    lng: null,
     takenAt: exif.takenAt ?? (file.lastModified ? naiveLocalIso(new Date(file.lastModified)) : null),
     width: full.width,
     height: full.height,

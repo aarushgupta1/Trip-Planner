@@ -45,7 +45,7 @@ export default function PrivacyPage() {
               items={[
                 <><strong>Account details:</strong> your email address, your name, and your password (stored only as a secure hash by our authentication provider).</>,
                 <><strong>Trip content you add:</strong> trips, dates, cities, events, lodging, notes, travel details, tickets and documents, packing items, and the people you invite to a trip.</>,
-                <><strong>Photos:</strong> pictures you upload to a trip’s Photos album. If a photo has location information embedded in it, we read it to place the photo on the trip map.</>,
+                <><strong>Photos:</strong> pictures you upload to a trip’s Photos album, along with the date and time they were taken. We do not read or store the GPS location embedded in a photo.</>,
                 <><strong>Conversations with Aero:</strong> the messages you send to the Aero assistant, and its replies.</>,
                 <><strong>Voice:</strong> if you use voice mode, your browser converts your speech to text on your device or through your browser’s speech service. We receive only the resulting text.</>,
                 <><strong>Notification settings:</strong> if you turn on reminders, a push subscription for your device and your chosen reminder time.</>,
