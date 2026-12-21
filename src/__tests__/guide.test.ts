@@ -148,3 +148,21 @@ describe('add_to_calendar tool', () => {
     expect(AUTO_ADD_MAX).toBe(2);
   });
 });
+
+import { wantsToAdd } from '@/lib/guide';
+describe('add intent and date context', () => {
+  it('recognises requests to add, not requests for ideas', () => {
+    expect(wantsToAdd('add dinner at Figlmüller Tuesday at 7')).toBe(true);
+    expect(wantsToAdd('can you put the Belvedere on Thursday morning?')).toBe(true);
+    expect(wantsToAdd('what should I add for Tuesday?')).toBe(false);
+    expect(wantsToAdd('recommend somewhere for dinner')).toBe(false);
+  });
+  it('gives the model weekdays and today\'s date', () => {
+    const ctx = buildGuideContext({
+      trip: { name: 'T', start_date: '2026-12-21', end_date: '2026-12-22', timezone: 'Europe/Vienna', cities: [] } as never,
+      attractions: [], hotels: [], dayNotes: {},
+    });
+    expect(ctx).toMatch(/## 2026-12-22 \(Tue\)/);
+    expect(ctx).toMatch(/Today is \d{4}-\d{2}-\d{2} \(\w{3}\)/);
+  });
+});

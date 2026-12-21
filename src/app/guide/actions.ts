@@ -18,6 +18,7 @@ import {
   addToCalendarToolFor,
   ADD_TO_CALENDAR_NAME,
   AUTO_ADD_MAX,
+  wantsToAdd,
   buildGuideContext,
   buildGuideSystemPrompt,
   parseSuggestions,
@@ -176,6 +177,8 @@ export async function askGuide(tripId: string, rawMessages: GuideMessage[]): Pro
   // The conversation, extended each time Aero asks to look something up: its
   // request goes in, the live result comes back, and it continues.
   const history: ApiMessage[] = [...messages];
+  const lastUserText = messages[messages.length - 1]?.content ?? '';
+  const addRequested = wantsToAdd(lastUserText);
   const suggestions: GuideSuggestion[] = [];
   const checked: string[] = [];
   const added: Attraction[] = [];
@@ -186,12 +189,17 @@ export async function askGuide(tripId: string, rawMessages: GuideMessage[]): Pro
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
     const out = await call(history, { withTools: true });
     if (!out.ok) return { error: out.error };
-    suggestions.push(...suggestionsOf(out.blocks));
     const text = textOf(out.blocks);
     if (text) reply = text;
 
     const lookupCalls = out.blocks.filter((b) => b.type === 'tool_use' && b.name === LOOKUP_PLACE_TOOL.name);
-    const addCalls = out.blocks.filter((b) => b.type === 'tool_use' && b.name === ADD_TO_CALENDAR_NAME);
+    let addCalls = out.blocks.filter((b) => b.type === 'tool_use' && b.name === ADD_TO_CALENDAR_NAME);
+    // The model sometimes offers cards ("suggest_events") when it was plainly
+    // asked to add something. For a request to add, treat those as additions.
+    const offered = out.blocks.filter((b) => b.type === 'tool_use' && b.name === SUGGEST_EVENTS_TOOL.name);
+    const convert = addRequested && addCalls.length === 0 && offered.length > 0;
+    if (convert) addCalls = offered;
+    else suggestions.push(...suggestionsOf(out.blocks));
     if (out.stopReason !== 'tool_use' || (addCalls.length === 0 && (lookupCalls.length === 0 || !placesKey))) break;
 
     // Calendar additions: a couple go straight in, a bigger batch waits for the user's OK.
@@ -213,8 +221,9 @@ export async function askGuide(tripId: string, rawMessages: GuideMessage[]): Pro
               const row = await createFromSuggestion(tripId, e);
               added.push(row);
               notes.push(`Added "${e.name}" on ${e.date}${e.start_time ? ` at ${e.start_time}` : ''}.${conflict ? ` It overlaps "${conflict.name}"; tell the user.` : ''}`);
-            } catch {
-              notes.push(`Could not add "${e.name}" because of an error. Tell the user.`);
+            } catch (err) {
+              console.error('Aero could not add an event', err);
+              notes.push(`Could not add "${e.name}" because of an error (${err instanceof Error ? err.message.slice(0, 120) : 'unknown'}). Tell the user.`);
             }
           }
           addResults.set(batch.id, notes.join(' '));
@@ -226,8 +235,8 @@ export async function askGuide(tripId: string, rawMessages: GuideMessage[]): Pro
       out.blocks
         .filter((b) => b.type === 'tool_use')
         .map(async (b) => {
-          if (b.name === ADD_TO_CALENDAR_NAME) {
-            return { type: 'tool_result', tool_use_id: b.id, content: addResults.get(b.id!) ?? 'Nothing was added.' };
+          if (addResults.has(b.id!)) {
+            return { type: 'tool_result', tool_use_id: b.id, content: addResults.get(b.id!)! };
           }
           if (b.name !== LOOKUP_PLACE_TOOL.name) {
             return { type: 'tool_result', tool_use_id: b.id, content: 'Shown to the user.' };

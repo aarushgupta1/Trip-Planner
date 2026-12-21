@@ -33,6 +33,7 @@ import {
   LODGING_BAR_PX,
   getDuration,
   getEventHeight,
+  getEventTop,
   timeToMinutes,
   minutesToTime,
   DEFAULT_DURATION_MINUTES,
@@ -960,6 +961,21 @@ export default function CalendarBoard({
     setAttractions((prev) => (prev.some((a) => a.id === attraction.id) ? prev : [...prev, attraction]));
   };
 
+  // Events Aero added: put them on the calendar, then show them (right day,
+  // right time of day) so it's obvious they're there.
+  const handleGuideAdded = (events: Attraction[]) => {
+    events.forEach(handleAttractionCreated);
+    const first = events.find((e) => e.scheduled_date);
+    if (!first) return;
+    setCurrentPage(pageForDate(TRIP_DATES, first.scheduled_date!, daysPerPage));
+    setToastMsg(`Added "${first.name}"${events.length > 1 ? ` and ${events.length - 1} more` : ''}`);
+    if (first.start_time) {
+      setTimeout(() => {
+        scrollRef.current?.scrollTo({ top: Math.max(0, LODGING_BAR_PX + getEventTop(first.start_time!) - 140), behavior: 'smooth' });
+      }, 200);
+    }
+  };
+
   // Undoing re-inserts the exact row that was just deleted (same id and
   // all) — a real database insert, so every other family member's device
   // just sees it come back through the same realtime INSERT handling that
@@ -1317,7 +1333,7 @@ export default function CalendarBoard({
           placesEnabled={placesEnabled}
           attractions={attractions}
           onAddSuggestion={setGuideSuggestion}
-          onEventsAdded={(events) => events.forEach(handleAttractionCreated)}
+          onEventsAdded={handleGuideAdded}
           onEventRemoved={(id) => setAttractions((prev) => prev.filter((a) => a.id !== id))}
           onClose={() => setShowGuide(false)}
         />

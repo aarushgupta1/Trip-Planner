@@ -122,7 +122,13 @@ export default function GuidePanel({
       stopTalking();
       setListening(true);
       if (bargeTimer.current) clearTimeout(bargeTimer.current);
-      bargeTimer.current = setTimeout(finishBarge, 6000); // nothing recognised: go back to listening
+      // If the words haven't come through the watcher by now, listen afresh.
+      bargeTimer.current = setTimeout(() => {
+        if (bargeText.current) return;
+        stopBarge();
+        setListening(false);
+        if (modeRef.current === 'voice') listenRef.current('voice');
+      }, 1200);
     });
     const run = () => {
       if (bargeState.current === 'idle') return;

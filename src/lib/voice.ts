@@ -297,13 +297,9 @@ export function userSpeechAfterEcho(heard: string, spokenText: string): string {
   return words.slice(first).join(' ');
 }
 
-// Talking over Aero needs the mic and speakers at once, which iPhones and
-// iPads don't allow, so it's off there.
+// Talking over Aero needs the microphone open while Aero speaks.
 export function bargeInSupported(): boolean {
-  if (!recognitionSupported()) return false;
-  const ua = navigator.userAgent;
-  const iOS = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
-  return !iOS;
+  return recognitionSupported() && typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getUserMedia;
 }
 
 // True while Aero's cloud voice is actually playing through the page. The
@@ -313,10 +309,17 @@ export function cloudSpeechPlaying(): boolean {
   return !!audioEl && !audioEl.paused && !audioEl.ended && audioEl.src.startsWith('blob:');
 }
 
-// Calls `onVoice` once when you start talking while Aero's cloud voice plays.
-// The mic is opened with echo cancellation on, so Aero's own voice is mostly
-// removed and what's left that is loud and sustained is you. Returns a stop
-// function. Fails quietly (the word-matching fallback still works).
+// True while Aero is talking, whichever voice is in use.
+export function isSpeakingNow(): boolean {
+  if (cloudSpeechPlaying()) return true;
+  return speechSupported() && window.speechSynthesis.speaking;
+}
+
+// Calls `onVoice` once when you start talking while Aero is speaking. The mic
+// is opened with echo cancellation on, so Aero's own voice is mostly (not
+// always fully) removed; the level it adapts to is whatever echo is left, and
+// you talking is a sustained jump above that. Returns a stop function. Fails
+// quietly (the word-matching fallback still works).
 export function watchForVoice(onVoice: () => void): () => void {
   let stopped = false;
   let cleanup = () => {};
@@ -338,19 +341,19 @@ export function watchForVoice(onVoice: () => void): () => void {
       let playingSince = 0;
       const recent: boolean[] = [];
       const timer = setInterval(() => {
-        if (!cloudSpeechPlaying()) { playingSince = 0; recent.length = 0; return; }
+        if (!isSpeakingNow()) { playingSince = 0; recent.length = 0; return; }
         const now = performance.now();
         if (!playingSince) playingSince = now;
         analyser.getFloatTimeDomainData(buf);
         let sum = 0;
         for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
         const rms = Math.sqrt(sum / buf.length);
-        const loud = rms > Math.max(0.03, floor * 3.5);
+        const loud = rms > Math.max(0.02, floor * 2.6);
         if (!loud) floor = floor * 0.97 + rms * 0.03;
         recent.push(loud);
         if (recent.length > 8) recent.shift();
         // Give the echo canceller a moment to settle, then need sustained sound.
-        if (now - playingSince > 700 && recent.filter(Boolean).length >= 5) {
+        if (now - playingSince > 600 && recent.filter(Boolean).length >= 5) {
           stopped = true;
           cleanup();
           onVoice();
