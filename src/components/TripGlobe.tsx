@@ -281,12 +281,14 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
         ctx.globalAlpha = dim ? 0.18 : t.past && !on ? 0.5 : 1;
         const replayingThis = !!rp && rp.id === t.id;
         ctx.beginPath();
-        if (replayingThis && flight) {
-          // faint full route, bright part already flown
-          path(lineOf(t)); ctx.strokeStyle = t.color; ctx.globalAlpha = 0.25; ctx.lineWidth = 2; ctx.stroke();
-          ctx.globalAlpha = 1; ctx.beginPath();
-          path({ type: 'LineString', coordinates: flight.upTo });
-          ctx.strokeStyle = t.color; ctx.lineWidth = 3.6; ctx.lineCap = 'round'; ctx.stroke();
+        if (replayingThis) {
+          // the whole route stays lightly shaded; the part already flown is brighter
+          path(lineOf(t)); ctx.strokeStyle = t.color; ctx.globalAlpha = 0.25; ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.stroke();
+          if (flight) {
+            ctx.globalAlpha = 1; ctx.beginPath();
+            path({ type: 'LineString', coordinates: flight.upTo });
+            ctx.strokeStyle = t.color; ctx.lineWidth = 3.6; ctx.stroke();
+          }
         } else {
           path(lineOf(t));
           ctx.strokeStyle = t.color; ctx.lineWidth = on ? 3.2 : 2; ctx.lineCap = 'round'; ctx.stroke();
@@ -323,7 +325,7 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
           ctx.shadowColor = 'rgba(20,40,90,0.35)'; ctx.shadowBlur = 8 * mix; ctx.shadowOffsetY = 10 * mix;
           const stroke = ctx.createLinearGradient(3, 21, 21, 3);
           stroke.addColorStop(0.5, '#2563eb'); stroke.addColorStop(0.5, '#dc2626');
-          ctx.strokeStyle = stroke; ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+          ctx.strokeStyle = stroke; ctx.lineWidth = 1.2; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
           ctx.stroke(getPlanePath());
           ctx.restore();
         }
