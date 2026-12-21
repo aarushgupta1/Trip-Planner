@@ -975,3 +975,20 @@ create policy "member_all" on event_reminders_user_sent for all to authenticated
   with check (exists (select 1 from attractions a where a.id = attraction_id and public.is_trip_member(a.trip_id)));
 grant select, insert, update, delete on event_reminders_user_sent to authenticated;
 grant all on event_reminders_user_sent to service_role;
+
+-- Tickets and documents that belong to the whole trip rather than one event.
+-- The files themselves live in the "tickets" storage bucket under trip-<trip id>/.
+create table if not exists trip_documents (
+  id uuid primary key default gen_random_uuid(),
+  trip_id uuid not null references trips(id) on delete cascade,
+  url text not null,
+  created_by uuid default auth.uid() references auth.users(id) on delete set null,
+  created_at timestamptz not null default now()
+);
+alter table trip_documents enable row level security;
+drop policy if exists "member_all" on trip_documents;
+create policy "member_all" on trip_documents for all to authenticated
+  using (public.is_trip_member(trip_id))
+  with check (public.is_trip_member(trip_id));
+grant select, insert, update, delete on trip_documents to authenticated;
+grant all on trip_documents to service_role;

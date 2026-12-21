@@ -1048,6 +1048,7 @@ export default function CalendarBoard({
           ].join(' ')}>
             <HotelsSidebar
               hotels={hotels}
+              tripId={trip.id}
               attractions={attractions}
               canUpload={isOnline}
               onTicketAdded={(id, url) => setAttractions((prev) => prev.map((a) => (a.id === id ? { ...a, ticket_urls: [...(a.ticket_urls ?? []), url] } : a)))}

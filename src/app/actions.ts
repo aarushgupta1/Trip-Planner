@@ -216,6 +216,40 @@ export async function removeTicketUrl(id: string, url: string): Promise<void> {
   revalidatePath('/');
 }
 
+// Tickets and documents kept on the trip itself, not on an event.
+export interface TripDocument { id: string; url: string }
+
+export async function getTripDocuments(tripId: string): Promise<TripDocument[]> {
+  if (!isSupabaseConfigured()) return [];
+  const { data, error } = await (await getSupabase())
+    .from('trip_documents')
+    .select('id, url')
+    .eq('trip_id', tripId)
+    .order('created_at', { ascending: true });
+  if (error) return [];
+  return (data ?? []) as TripDocument[];
+}
+
+export async function addTripDocument(tripId: string, url: string): Promise<TripDocument> {
+  const { data, error } = await (await getSupabase())
+    .from('trip_documents')
+    .insert({ trip_id: tripId, url })
+    .select('id, url')
+    .single();
+  if (error) throw new Error(error.message);
+  return data as TripDocument;
+}
+
+export async function removeTripDocument(id: string): Promise<void> {
+  const supabase = await getSupabase();
+  const { data: row } = await supabase.from('trip_documents').select('url').eq('id', id).single();
+  const { error } = await supabase.from('trip_documents').delete().eq('id', id);
+  if (error) throw new Error(error.message);
+  const marker = '/storage/v1/object/public/tickets/';
+  const idx = row?.url ? (row.url as string).indexOf(marker) : -1;
+  if (idx !== -1) await supabase.storage.from('tickets').remove([(row!.url as string).slice(idx + marker.length)]);
+}
+
 export async function getDayNotes(tripId: string): Promise<Record<string, string>> {
   if (!isSupabaseConfigured()) return {};
 

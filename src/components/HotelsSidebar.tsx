@@ -1,14 +1,16 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { getTripDocuments, removeTripDocument, type TripDocument } from '@/app/actions';
 import { Attraction, Hotel } from '@/lib/types';
 import HotelCard from './HotelCard';
-import { TICKET_IMAGE_EXTENSION_RE, ticketFilename, uploadTicketFile } from '@/lib/tickets';
+import { TICKET_IMAGE_EXTENSION_RE, ticketFilename, uploadTicketFile, uploadTripDocument } from '@/lib/tickets';
 import { MAX_TICKET_FILE_SIZE_LABEL, isTicketFileTooLarge } from '@/lib/ticketLimits';
 import { Plus, BedDouble, X, FileText, ChevronDown } from 'lucide-react';
 
 interface HotelsSidebarProps {
   hotels: Hotel[];
+  tripId?: string;
   attractions?: Attraction[];
   onOpenEvent?: (attraction: Attraction) => void;
   onTicketAdded?: (attractionId: string, url: string) => void;
@@ -21,6 +23,7 @@ interface HotelsSidebarProps {
 
 export default function HotelsSidebar({
   hotels,
+  tripId,
   attractions = [],
   onOpenEvent,
   onTicketAdded,
@@ -32,16 +35,23 @@ export default function HotelsSidebar({
 }: HotelsSidebarProps) {
   const [docsOpen, setDocsOpen] = useState(true);
   const [adding, setAdding] = useState(false);
-  const [targetId, setTargetId] = useState('');
+  const [targetId, setTargetId] = useState(''); // '' = the trip itself, no event
+  const [tripDocs, setTripDocs] = useState<TripDocument[]>([]);
+  useEffect(() => {
+    if (!tripId) return;
+    let live = true;
+    getTripDocuments(tripId).then((d) => { if (live) setTripDocs(d); }).catch(() => {});
+    return () => { live = false; };
+  }, [tripId]);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const eventChoices = attractions
     .filter((a) => a.scheduled_date)
     .sort((a, b) => a.scheduled_date!.localeCompare(b.scheduled_date!) || (a.start_time ?? '').localeCompare(b.start_time ?? ''));
-  const chosenId = eventChoices.some((a) => a.id === targetId) ? targetId : (eventChoices[0]?.id ?? '');
+  const chosenId = eventChoices.some((a) => a.id === targetId) ? targetId : '';
 
   const handleFile = async (file: File | undefined) => {
-    if (!file || !chosenId) return;
+    if (!file) return;
     if (isTicketFileTooLarge(file)) {
       setUploadError(`"${file.name}" is over the ${MAX_TICKET_FILE_SIZE_LABEL} limit.`);
       return;
@@ -49,8 +59,13 @@ export default function HotelsSidebar({
     setUploadError(null);
     setUploading(true);
     try {
-      const url = await uploadTicketFile(chosenId, file);
-      onTicketAdded?.(chosenId, url);
+      if (chosenId) {
+        const url = await uploadTicketFile(chosenId, file);
+        onTicketAdded?.(chosenId, url);
+      } else if (tripId) {
+        const doc = await uploadTripDocument(tripId, file);
+        setTripDocs((prev) => [...prev, doc]);
+      }
       setAdding(false);
     } catch (err) {
       setUploadError(err instanceof Error ? err.message : "Couldn't upload that file.");
@@ -59,10 +74,16 @@ export default function HotelsSidebar({
     }
   };
   // Every ticket or document attached to any event, newest events last.
-  const docs = attractions
+  const eventDocs = attractions
     .filter((a) => (a.ticket_urls?.length ?? 0) > 0)
     .sort((a, b) => (a.scheduled_date ?? '9999').localeCompare(b.scheduled_date ?? '9999') || (a.start_time ?? '').localeCompare(b.start_time ?? ''))
-    .flatMap((a) => a.ticket_urls.map((url) => ({ url, event: a })));
+    .flatMap((a) => a.ticket_urls.map((url) => ({ url, event: a as Attraction | null, docId: null as string | null })));
+  const docs = [...tripDocs.map((d) => ({ url: d.url, event: null as Attraction | null, docId: d.id as string | null })), ...eventDocs];
+  const removeDoc = async (id: string) => {
+    const before = tripDocs;
+    setTripDocs((prev) => prev.filter((d) => d.id !== id));
+    try { await removeTripDocument(id); } catch { setTripDocs(before); }
+  };
 
   return (
     <div className="w-60 border-r border-gray-200 dark:border-gray-800 flex flex-col bg-white dark:bg-gray-900 shrink-0">
@@ -80,15 +101,16 @@ export default function HotelsSidebar({
         </button>
         {docsOpen && (
           <div className="p-3 flex flex-col gap-2">
-            {canUpload && eventChoices.length > 0 && (
+            {canUpload && !!tripId && (
               adding ? (
                 <div className="rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50/50 dark:bg-blue-950/30 p-2 flex flex-col gap-1.5">
-                  <label className="text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Attach to event</label>
+                  <label className="text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Attach to</label>
                   <select
                     value={chosenId}
                     onChange={(e) => setTargetId(e.target.value)}
                     className="w-full rounded-md border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-1.5 py-1 text-xs text-gray-700 dark:text-gray-200"
                   >
+                    <option value="">No event (whole trip)</option>
                     {eventChoices.map((a) => (
                       <option key={a.id} value={a.id}>{a.scheduled_date!.slice(5)} · {a.name}</option>
                     ))}
@@ -118,7 +140,7 @@ export default function HotelsSidebar({
                 Tickets and documents you attach to events show up here.
               </p>
             ) : (
-              <div className="max-h-44 overflow-y-auto flex flex-col gap-1.5">{docs.map(({ url, event }) => {
+              <div className="max-h-44 overflow-y-auto flex flex-col gap-1.5">{docs.map(({ url, event, docId }) => {
                 const name = ticketFilename(url);
                 const isImage = TICKET_IMAGE_EXTENSION_RE.test(name);
                 return (
@@ -133,13 +155,20 @@ export default function HotelsSidebar({
                     </a>
                     <div className="min-w-0 flex-1">
                       <a href={url} target="_blank" rel="noopener noreferrer" className="block truncate text-xs text-blue-600 dark:text-blue-400 hover:underline">{name}</a>
-                      <button
-                        onClick={() => onOpenEvent?.(event)}
-                        className="block max-w-full truncate text-[10px] text-gray-400 dark:text-gray-500 hover:underline text-left"
-                      >
-                        {event.name}
-                      </button>
+                      {event ? (
+                        <button
+                          onClick={() => onOpenEvent?.(event)}
+                          className="block max-w-full truncate text-[10px] text-gray-400 dark:text-gray-500 hover:underline text-left"
+                        >
+                          {event.name}
+                        </button>
+                      ) : (
+                        <span className="block text-[10px] text-gray-400 dark:text-gray-500">Whole trip</span>
+                      )}
                     </div>
+                    {docId && canUpload && (
+                      <button onClick={() => void removeDoc(docId)} className="shrink-0 p-1 text-gray-400 hover:text-red-500" title="Remove"><X size={12} /></button>
+                    )}
                   </div>
                 );
               })}</div>
