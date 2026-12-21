@@ -52,3 +52,25 @@ describe('voice quality', () => {
     expect(prosodyFor('Want me to add it?').pitch).toBeGreaterThan(prosodyFor('Sure.').pitch);
   });
 });
+
+import { shouldInterrupt, userSpeechAfterEcho } from '@/lib/voice';
+describe('talking over Aero', () => {
+  const said = 'Schönbrunn Palace opens at nine and the early tickets are the best way to skip the long lines.';
+  it('ignores Aero hearing itself', () => {
+    expect(shouldInterrupt('Schönbrunn Palace opens at nine and the early tickets', said)).toBe(false);
+    expect(shouldInterrupt('shun brunn palace opens at nine and the early', said)).toBe(false);
+  });
+  it('detects you talking over Aero', () => {
+    expect(shouldInterrupt('wait', said)).toBe(true);
+    expect(shouldInterrupt('what about the zoo instead', said)).toBe(true);
+  });
+  it('does not treat a command word Aero itself says as an interruption', () => {
+    expect(shouldInterrupt('please stop', 'Please stop by the cafe first.')).toBe(false);
+  });
+  it('keeps your words and drops Aero\'s from before you cut in', () => {
+    expect(userSpeechAfterEcho('opens at nine and the early tickets are wait what about the zoo', said)).toBe('wait what about the zoo');
+  });
+  it('returns everything when there was no echo', () => {
+    expect(userSpeechAfterEcho('what about the zoo', said)).toBe('what about the zoo');
+  });
+});

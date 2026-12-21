@@ -8,7 +8,7 @@ import { Attraction } from '@/lib/types';
 import { GuideMessage, GuideSuggestion } from '@/lib/guide';
 import { CATEGORY_LABELS, formatDateFull, formatTime } from '@/lib/utils';
 import { useTrip } from './TripProvider';
-import { createRecognizer, recognitionSupported, speak, speechSupported, stopSpeaking, unlockSpeech, type Recognizer } from '@/lib/voice';
+import { bargeInSupported, cleanForSpeech, createRecognizer, recognitionSupported, shouldInterrupt, speak, speechSupported, stopSpeaking, unlockSpeech, userSpeechAfterEcho, type Recognizer } from '@/lib/voice';
 
 interface ChatTurn extends GuideMessage {
   suggestions?: GuideSuggestion[];
@@ -55,10 +55,103 @@ export default function GuidePanel({
   const inputRef = useRef('');
   const listenRef = useRef<(kind: 'dictate' | 'voice') => void>(() => {});
   const sendRef = useRef<(t: string) => void>(() => {});
-  useEffect(() => { inputRef.current = input; });
+  // Talking over Aero: while Aero speaks, a second recognizer listens for you
+  // cutting in. 'watching' = Aero is speaking; 'capturing' = you cut in and
+  // your sentence is being taken down.
+  const [bargeSupported] = useState(() => bargeInSupported());
+  const [bargeOn, setBargeOn] = useState(() => {
+    try { return localStorage.getItem('aero-bargein') !== '0'; } catch { return true; }
+  });
+  const bargeOnRef = useRef(bargeOn);
+  const bargeRec = useRef<Recognizer | null>(null);
+  const bargeState = useRef<'idle' | 'watching' | 'capturing'>('idle');
+  const bargeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const bargeText = useRef('');
+  const spokenRef = useRef('');
+  useEffect(() => { inputRef.current = input; bargeOnRef.current = bargeOn; });
   const setMode = (m: Mode) => { modeRef.current = m; setModeState(m); };
   // Stop listening and talking if the panel closes.
-  useEffect(() => () => { modeRef.current = 'off'; recognizer.current?.abort(); stopSpeaking(); }, []);
+  useEffect(() => () => {
+    modeRef.current = 'off';
+    recognizer.current?.abort();
+    bargeState.current = 'idle';
+    if (bargeTimer.current) clearTimeout(bargeTimer.current);
+    bargeRec.current?.abort();
+    stopSpeaking();
+  }, []);
+
+  const stopBarge = () => {
+    if (bargeTimer.current) clearTimeout(bargeTimer.current);
+    bargeTimer.current = null;
+    bargeState.current = 'idle';
+    const r = bargeRec.current;
+    bargeRec.current = null;
+    r?.abort();
+  };
+
+  // You finished cutting in: send what you said, or just carry on listening.
+  const finishBarge = () => {
+    const text = bargeText.current.trim();
+    stopBarge();
+    setListening(false);
+    if (modeRef.current !== 'voice') return;
+    if (text) { silentTurns.current = 0; sendRef.current(text); }
+    else listenRef.current('voice');
+  };
+
+  const startBarge = (spoken: string) => {
+    if (!bargeOnRef.current || !bargeSupported || modeRef.current !== 'voice') return;
+    stopBarge();
+    spokenRef.current = spoken;
+    bargeText.current = '';
+    bargeState.current = 'watching';
+    const run = () => {
+      if (bargeState.current === 'idle') return;
+      const rec = createRecognizer();
+      if (!rec) { bargeState.current = 'idle'; return; }
+      rec.lang = navigator.language || 'en-US';
+      rec.continuous = true;
+      rec.interimResults = true;
+      rec.onresult = (e) => {
+        let text = '';
+        for (let i = 0; i < e.results.length; i++) text += e.results[i][0].transcript;
+        const heard = text.trim();
+        if (bargeState.current === 'watching') {
+          if (!shouldInterrupt(heard, spokenRef.current)) return;
+          bargeState.current = 'capturing';
+          stopTalking();
+          setListening(true);
+        }
+        if (bargeState.current === 'capturing') {
+          bargeText.current = userSpeechAfterEcho(heard, spokenRef.current);
+          setInput(bargeText.current);
+          if (bargeTimer.current) clearTimeout(bargeTimer.current);
+          bargeTimer.current = setTimeout(finishBarge, 1400); // you paused: send it
+        }
+      };
+      rec.onerror = (e) => {
+        if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+          stopBarge();
+          setBargeOn(false);
+        }
+      };
+      rec.onend = () => {
+        if (bargeRec.current !== rec) return; // stopped on purpose
+        if (bargeState.current === 'capturing') { finishBarge(); return; }
+        if (bargeState.current === 'watching') setTimeout(run, 150); // the browser stops after a pause; carry on
+      };
+      bargeRec.current = rec;
+      try { rec.start(); } catch { bargeState.current = 'idle'; }
+    };
+    run();
+  };
+
+  const toggleBarge = () => {
+    const next = !bargeOn;
+    setBargeOn(next);
+    try { localStorage.setItem('aero-bargein', next ? '1' : '0'); } catch {}
+    if (!next) stopBarge();
+  };
 
   const stopTalking = () => { stopSpeaking(); setSpeaking(false); };
 
@@ -78,7 +171,7 @@ export default function GuidePanel({
     };
     rec.onerror = (e) => {
       if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
-        setVoiceError('Microphone access is blocked. Allow it in your browser’s site settings to talk to Aero.');
+        setVoiceError('To talk to Aero, you must allow microphone access in your browser’s site settings.');
         setMode('off');
       } else if (e.error !== 'no-speech' && e.error !== 'aborted') {
         setVoiceError('Couldn’t use the microphone. Try again.');
@@ -104,6 +197,7 @@ export default function GuidePanel({
   };
 
   const endVoice = () => {
+    stopBarge();
     setMode('off');
     recognizer.current?.abort();
     setListening(false);
@@ -133,6 +227,7 @@ export default function GuidePanel({
 
   // In voice mode, cut Aero off and speak your next turn.
   const interrupt = () => {
+    stopBarge();
     stopTalking();
     if (modeRef.current === 'voice') listen('voice');
   };
@@ -144,6 +239,7 @@ export default function GuidePanel({
   const send = (text: string) => {
     const content = text.trim();
     if (!content || isPending) return;
+    stopBarge();
     stopTalking();
     if (modeRef.current === 'dictate') endVoice();
     const next: ChatTurn[] = [...turns.filter((t) => !t.failed), { role: 'user', content }];
@@ -161,9 +257,13 @@ export default function GuidePanel({
         if (inVoice) listenRef.current('voice');
       } else if (inVoice) {
         // Read the answer, then listen for your next question.
+        const spoken = cleanForSpeech(result.reply);
         speak(result.reply, (on) => {
           setSpeaking(on);
-          if (!on && modeRef.current === 'voice') listenRef.current('voice');
+          if (on) { startBarge(spoken); return; }
+          if (bargeState.current === 'capturing') return; // you cut in; your sentence is being taken
+          stopBarge();
+          if (modeRef.current === 'voice') listenRef.current('voice');
         });
       }
     });
@@ -295,6 +395,16 @@ export default function GuidePanel({
                 </span>
               </span>
               <span className="flex shrink-0 items-center gap-1.5">
+                {bargeSupported && (
+                  <button
+                    onClick={toggleBarge}
+                    aria-pressed={bargeOn}
+                    title={bargeOn ? 'You can talk over Aero to interrupt (tap to turn off)' : 'Turn on talking over Aero to interrupt'}
+                    className={['rounded-lg border px-2 py-1 text-xs font-semibold', bargeOn ? 'border-blue-300 bg-blue-100 text-blue-800 dark:border-blue-700 dark:bg-blue-900/40 dark:text-blue-200' : 'border-gray-200 text-gray-500 dark:border-gray-700 dark:text-gray-400'].join(' ')}
+                  >
+                    Talk over: {bargeOn ? 'on' : 'off'}
+                  </button>
+                )}
                 {speaking && (
                   <button onClick={interrupt} className="rounded-lg border border-blue-200 px-2.5 py-1 text-xs font-semibold text-blue-800 hover:bg-blue-100 dark:border-blue-800 dark:text-blue-200 dark:hover:bg-blue-900/40">Interrupt</button>
                 )}
@@ -347,7 +457,7 @@ export default function GuidePanel({
                 title={mode === 'dictate' ? 'Listening… tap to stop. You send it yourself.' : 'Dictate: speak your message, then send it yourself'}
                 className={['flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border transition-colors disabled:opacity-40', mode === 'dictate' ? 'animate-pulse border-red-600 bg-red-600 text-white' : 'border-gray-200 text-gray-600 hover:border-blue-600 hover:text-blue-600 dark:border-gray-700 dark:text-gray-300'].join(' ')}
               >
-                <Mic size={16} />
+                {mode === 'dictate' ? <Square size={14} fill="currentColor" /> : <Mic size={16} />}
               </button>
             )}
             {canListen && canSpeak && (

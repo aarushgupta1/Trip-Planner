@@ -221,3 +221,85 @@ function speakBrowser(clean: string, mine: number, onState: (speaking: boolean) 
     synth.speak(u);
   });
 }
+
+// ---------------------------------------------------------------------------
+// Talking over Aero. While Aero speaks, the microphone also hears Aero's own
+// voice coming out of the speakers, so the words it hears are compared with
+// the words Aero is saying. Words that match are Aero's own echo; only new
+// words count as you interrupting.
+
+const COMMAND_WORDS = new Set(['stop', 'wait', 'pause', 'hold', 'enough', 'quiet', 'cancel', 'sorry', 'actually', 'excuse', 'hang']);
+
+export function speechWords(text: string): string[] {
+  return text.toLowerCase().replace(/[^a-z0-9'\s]/g, ' ').split(/\s+/).filter(Boolean);
+}
+
+function withinOneEdit(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  let j = 0;
+  let edits = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) { i++; j++; continue; }
+    if (++edits > 1) return false;
+    if (a.length > b.length) i++;
+    else if (b.length > a.length) j++;
+    else { i++; j++; }
+  }
+  return edits + (a.length - i) + (b.length - j) <= 1;
+}
+
+// True when `word` is one Aero is saying (allowing for small mishearings).
+function isSpokenWord(word: string, spoken: Set<string>, spokenList: string[]): boolean {
+  if (spoken.has(word)) return true;
+  if (word.length < 5) return false;
+  return spokenList.some((s) => s.length >= 5 && withinOneEdit(word, s));
+}
+
+function spokenIndex(spokenText: string) {
+  const list = Array.from(new Set(speechWords(spokenText)));
+  return { set: new Set(list), list };
+}
+
+// Did you start talking over Aero (as opposed to the mic hearing Aero itself)?
+export function shouldInterrupt(heard: string, spokenText: string): boolean {
+  const words = speechWords(heard);
+  if (words.length === 0) return false;
+  const sp = spokenIndex(spokenText);
+  const novel = words.filter((w) => !isSpokenWord(w, sp.set, sp.list));
+  if (novel.some((w) => COMMAND_WORDS.has(w))) return true; // "wait", "stop"…
+  return novel.length >= 3 && novel.length / words.length >= 0.6;
+}
+
+// What you said, without Aero's own words that were heard just before you
+// cut in. Works back from the end until it reaches a run of Aero's words.
+export function userSpeechAfterEcho(heard: string, spokenText: string): string {
+  const words = speechWords(heard);
+  const sp = spokenIndex(spokenText);
+  let start = words.length;
+  let echoRun = 0;
+  for (let i = words.length - 1; i >= 0; i--) {
+    if (isSpokenWord(words[i], sp.set, sp.list)) {
+      echoRun++;
+      if (echoRun >= 3) break; // three of Aero's words in a row: that's Aero
+    } else {
+      echoRun = 0;
+    }
+    start = i;
+  }
+  // Trim any of Aero's words stuck on the front of what's left.
+  let first = start;
+  while (first < words.length && echoRun >= 3 && isSpokenWord(words[first], sp.set, sp.list) && !COMMAND_WORDS.has(words[first])) first++;
+  if (echoRun < 3) first = start;
+  return words.slice(first).join(' ');
+}
+
+// Talking over Aero needs the mic and speakers at once, which iPhones and
+// iPads don't allow, so it's off there.
+export function bargeInSupported(): boolean {
+  if (!recognitionSupported()) return false;
+  const ua = navigator.userAgent;
+  const iOS = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  return !iOS;
+}
