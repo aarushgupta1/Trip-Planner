@@ -21,7 +21,7 @@ import { useTrip } from './TripProvider';
 import { canSeeAttraction } from '@/lib/visibility';
 import type { TripPerson } from '@/app/trips/actions';
 import type { HomeWeather } from '@/app/trips/extras';
-import { toUnit, useTempUnit } from '@/lib/tempUnit';
+import { setTempUnit, toUnit, useTempUnit } from '@/lib/tempUnit';
 import { DayWeather, HourlyWeather, feelsNote, weatherCodeInfo, weatherKindLabel } from '@/lib/weather';
 import { getReminderLead, setReminderLead as setReminderLeadSaved } from '@/app/actions';
 import { getDayHourly, getTripTravelSegments } from '@/app/trips/extras';
@@ -129,6 +129,25 @@ function HourlyCityPicker({ value, options, onChange }: { value: string; options
 
 // Your start or end city on the first/last day, with its high/low whenever
 // there's a forecast or recording for it.
+// °F / °C, remembered on this device.
+function TempToggle() {
+  const unit = useTempUnit();
+  return (
+    <div className="flex shrink-0 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-0.5 text-[11px] font-semibold" role="group" aria-label="Temperature unit">
+      {(['F', 'C'] as const).map((u) => (
+        <button
+          key={u}
+          onClick={() => setTempUnit(u)}
+          aria-pressed={unit === u}
+          className={['rounded-md px-1.5 py-0.5 transition-colors', unit === u ? 'bg-blue-600 text-white' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800'].join(' ')}
+        >
+          °{u}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function HomeChip({ name, weather, label, arriving = false }: { name: string; weather: DayWeather | null; label: string; arriving?: boolean }) {
   const unit = useTempUnit();
   const info = weather ? weatherCodeInfo(weather.code) : null;
@@ -1033,6 +1052,8 @@ export default function CalendarBoard({
           ].join(' ')}>
             <HotelsSidebar
               hotels={hotels}
+              attractions={attractions}
+              onOpenEvent={(a) => { if (a.scheduled_date) setCurrentPage(pageForDate(TRIP_DATES, a.scheduled_date, daysPerPage)); setEditingAttraction(a); setSidebarOpen(false); }}
               onAddHotel={() => { setHotelModalState({ mode: 'add' }); setSidebarOpen(false); }}
               onHotelClick={(hotel) => { setHotelModalState({ mode: 'edit', hotel }); setSidebarOpen(false); }}
               onClose={() => setSidebarOpen(false)}
@@ -1087,6 +1108,7 @@ export default function CalendarBoard({
                 represent permanently different things, not a preference to
                 flip back and forth. */}
             <div className="flex items-center justify-between gap-2 bg-gray-50 dark:bg-gray-950/40 border-b border-gray-100 dark:border-gray-800 px-2 py-1 shrink-0">
+              <TempToggle />
               {/* "Up next" — the very next timed event from now, so you can
                   tell what's coming without paging through the calendar.
                   Clicking it jumps straight to that event. Hidden once
