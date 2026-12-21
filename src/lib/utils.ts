@@ -195,7 +195,7 @@ export const SELECTABLE_CATEGORIES: Category[] = [
 
 export type TripType = 'sightseeing' | 'ski' | 'beach' | 'camping';
 export const TRIP_TYPES: TripType[] = ['sightseeing', 'ski', 'beach', 'camping'];
-export const TRIP_TYPE_LABELS: Record<TripType, string> = { sightseeing: 'Sightseeing', ski: 'Ski', beach: 'Beach', camping: 'Camping' };
+export const TRIP_TYPE_LABELS: Record<TripType, string> = { sightseeing: 'Sightseeing', ski: 'Snow', beach: 'Beach', camping: 'Camping' };
 export function normalizeTripType(v: unknown): TripType {
   return TRIP_TYPES.includes(v as TripType) ? (v as TripType) : 'sightseeing';
 }
