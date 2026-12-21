@@ -151,19 +151,35 @@ const TRIP_PAD_KEY = '0001-01-01';
 // One notepad for the whole trip, pinned bottom right. Opens as a small card.
 function TravelPad({ value, onChange, onCommit, right, bottom }: { value: string; onChange: (v: string) => void; onCommit: (v: string) => void; right: number; bottom: number }) {
   const [open, setOpen] = useState(false);
+  // What's in the box while you type. Other people's edits arrive through `value`
+  // and replace it, except while your cursor is in the box (so it never jumps).
+  const [draft, setDraft] = useState(value);
+  const focused = useRef(false);
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (!focused.current) setDraft(value);
+  }, [value]);
+  const type = (v: string) => {
+    setDraft(v);
+    onChange(v);
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => onCommit(v), 700); // saved as you go, so others see it
+  };
   return (
     <div className="fixed z-40 flex flex-col items-end gap-2 max-sm:!right-3" style={{ right, bottom }}>
       {open && (
         <div className="w-72 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-gray-200 bg-white p-3 shadow-xl dark:border-gray-700 dark:bg-gray-900">
           <div className="mb-1.5 flex items-center justify-between">
             <span className="text-xs font-semibold text-gray-700 dark:text-gray-200">Travelpad</span>
-            <button onClick={() => { onCommit(value); setOpen(false); }} aria-label="Close travelpad" className="rounded p-0.5 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"><X size={14} /></button>
+            <button onClick={() => { if (saveTimer.current) clearTimeout(saveTimer.current); onCommit(draft); setOpen(false); }} aria-label="Close travelpad" className="rounded p-0.5 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"><X size={14} /></button>
           </div>
           <textarea
             autoFocus
-            value={value}
-            onChange={(e) => onChange(e.target.value)}
-            onBlur={(e) => onCommit(e.target.value)}
+            value={draft}
+            onChange={(e) => type(e.target.value)}
+            onFocus={() => { focused.current = true; }}
+            onBlur={(e) => { focused.current = false; if (saveTimer.current) clearTimeout(saveTimer.current); onCommit(e.target.value); }}
             rows={8}
             placeholder="Notes for the whole trip…"
             className="w-full resize-none rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-2 text-xs leading-relaxed text-gray-700 outline-none focus:ring-2 focus:ring-blue-500 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200"
@@ -178,7 +194,7 @@ function TravelPad({ value, onChange, onCommit, right, bottom }: { value: string
       >
         <Pencil size={12} />
         Travelpad
-        {value.trim() && <span className="h-1.5 w-1.5 rounded-full bg-blue-600" aria-hidden />}
+        {draft.trim() && <span className="h-1.5 w-1.5 rounded-full bg-blue-600" aria-hidden />}
       </button>
     </div>
   );
