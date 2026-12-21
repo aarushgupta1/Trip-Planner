@@ -345,20 +345,3 @@ textarea {
 @media (prefers-reduced-motion: reduce) {
   .memory-bubble { animation: none; }
 }
-
-/* ---- Globe replay: passengers riding along --------------------------- */
-@keyframes passenger-in {
-  0% { opacity: 0; transform: translateY(10px) scale(0.4); }
-  70% { opacity: 1; transform: translateY(-2px) scale(1.08); }
-  100% { opacity: 1; transform: translateY(0) scale(1); }
-}
-@keyframes passenger-bob {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-2px); }
-}
-.passenger-in { opacity: 0; animation: passenger-in 420ms ease-out forwards; }
-.passenger-bob { animation: passenger-bob 2.4s ease-in-out infinite; }
-@media (prefers-reduced-motion: reduce) {
-  .passenger-in { opacity: 1; animation: none; }
-  .passenger-bob { animation: none; }
-}

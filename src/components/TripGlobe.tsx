@@ -14,36 +14,7 @@ export interface GlobeTrip {
   color: string;
   past: boolean;
   dates: string;
-  passengers: { name: string; me: boolean }[]; // everyone on the trip
   points: GlobePoint[]; // start city, each stop in order, end city
-}
-
-const SEAT_COLORS = ['#7fb0ff', '#5fcfea', '#f5a3c7', '#ffd37a', '#a9e5a1', '#c7a6ff', '#ffb38a', '#9fe0d6'];
-const MAX_SHOWN = 10;
-
-// Everyone on the trip, riding along: one simple figure per passenger, seated
-// in a row at the bottom of the globe while a replay flies.
-function Cabin({ passengers }: { passengers: GlobeTrip['passengers'] }) {
-  const shown = passengers.slice(0, MAX_SHOWN);
-  const extra = passengers.length - shown.length;
-  const size = shown.length > 6 ? 24 : 30;
-  return (
-    <div className="pointer-events-none absolute bottom-2 left-9 right-12 flex flex-col items-center gap-1 rounded-xl bg-[#14286b]/80 px-2 pb-1.5 pt-1.5 text-white shadow-md">
-      <div className="flex items-end justify-center gap-1.5">
-        {shown.map((p, i) => (
-          <div key={i} className="passenger-in flex flex-col items-center" style={{ animationDelay: `${300 + i * 220}ms` }} title={p.me ? `${p.name} (you)` : p.name}>
-            <svg viewBox="0 0 24 30" width={size} height={size * 1.25} className="passenger-bob" style={{ animationDelay: `${i * 370}ms` }} aria-hidden>
-              <circle cx="12" cy="8" r="5.2" fill={SEAT_COLORS[i % SEAT_COLORS.length]} stroke={p.me ? '#fff' : 'none'} strokeWidth="1.6" />
-              <path d="M3 30 C3 20 7 15 12 15 C17 15 21 20 21 30 Z" fill={SEAT_COLORS[i % SEAT_COLORS.length]} stroke={p.me ? '#fff' : 'none'} strokeWidth="1.6" />
-            </svg>
-            <span className="max-w-[3.2rem] truncate text-[9px] font-medium leading-tight opacity-90">{p.me ? 'You' : p.name.split(' ')[0]}</span>
-          </div>
-        ))}
-        {extra > 0 && <span className="mb-3 text-[10px] font-semibold opacity-90">+{extra}</span>}
-      </div>
-      <span className="font-mono text-[9px] uppercase tracking-[0.14em] opacity-70">{passengers.length} on board</span>
-    </div>
-  );
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -491,10 +462,6 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
             <button type="button" aria-label="Zoom in" onClick={() => { view.current.scaleTarget = Math.min(3, view.current.scale * 1.3); }} className="px-2 py-0.5 text-base leading-none hover:bg-gray-100">+</button>
             <button type="button" aria-label="Zoom out" onClick={() => { view.current.scaleTarget = Math.max(0.8, view.current.scale / 1.3); }} className="border-t border-gray-200 px-2 py-0.5 text-base leading-none hover:bg-gray-100">−</button>
           </div>
-          {replaying && (() => {
-            const t = trips.find((x) => x.id === replaying);
-            return t && t.passengers.length > 0 ? <Cabin key={t.id} passengers={t.passengers} /> : null;
-          })()}
           <canvas
             ref={canvas}
             className="block w-full cursor-grab touch-none select-none"

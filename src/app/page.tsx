@@ -43,7 +43,6 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         color: ACCENT[t.trip_type] ?? '#2557d6',
         past: t.end_date < today,
         dates: formatDateRange(t.start_date, t.end_date),
-        passengers: t.people.map((p) => ({ name: p.display_name, me: p.user_id === user?.id })),
         points: [...start, ...stops, ...end].filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng)),
       };
     })
