@@ -67,6 +67,11 @@ function at(rp: Replay, p: number): { pos: [number, number]; ahead: [number, num
   return { pos, ahead: b.pos, upTo: [...s.slice(0, i).map((x) => x.pos), pos] };
 }
 
+// The plane icon from the Ask Aero button, as a drawable path (24 × 24 units).
+const PLANE_D = ('M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.2.4c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.4-.2c.4-.3.6-.7.5-1.2z');
+let planePath: Path2D | null = null; // made on first use: Path2D doesn't exist during server rendering
+const getPlanePath = () => (planePath ??= new Path2D(PLANE_D));
+
 // Compass heading (degrees clockwise from north) from one point toward another.
 function bearingDeg(a: [number, number], b: [number, number]): number {
   const R = Math.PI / 180;
@@ -142,6 +147,11 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
     let camMix = 0;
     let wasReplaying = false;
     let lastRot: [number, number] = [view.current.rot[0], view.current.rot[1]];
+    // Kept for the moment after a flight ends, so the plane and its label fade out
+    // with the camera instead of vanishing.
+    let lastFlight: { pos: [number, number]; ahead: [number, number] } | null = null;
+    let lastRp: Replay | null = null;
+    const wrap180 = (deg: number) => ((deg + 540) % 360) - 180;
 
     const resize = () => {
       const w = box.clientWidth;
@@ -178,6 +188,8 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
         const elapsed = performance.now() - rp.startedAt;
         progress = reduce ? 1 : Math.min(1, elapsed / rp.duration);
         flight = at(rp, progress);
+        lastFlight = { pos: flight.pos, ahead: flight.ahead };
+        lastRp = rp;
         // Heading: where the route goes next, smoothed so turns feel like banking.
         const ahead = at(rp, Math.min(1, progress + 0.004)).pos;
         const want = geoDistance(flight.pos, ahead) > 1e-5 ? bearingDeg(flight.pos, ahead) : heading;
@@ -202,7 +214,7 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
       } else if (v.spinning && !v.dragging) {
         v.rot = [v.rot[0] + 0.05, v.rot[1]];
       }
-      camMix += ((rp ? 1 : 0) - camMix) * 0.05;
+      camMix += ((rp ? 1 : 0) - camMix) * (rp ? 0.05 : 0.025); // leave more gently than it arrives
       if (camMix < 0.002) camMix = 0;
       const mix = camMix * camMix * (3 - 2 * camMix);
       let rot: [number, number] = v.rot;
@@ -215,7 +227,7 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
       const r = (w / 2) * 0.92 * v.scale;
       const cx = w / 2;
       const cy = w / 2 + (w * 0.68 - w / 2) * mix; // the plane sits low, so you see ahead of it
-      const proj = geoOrthographic().translate([cx, cy]).scale(r).rotate([rot[0], rot[1], heading * mix]).clipAngle(90);
+      const proj = geoOrthographic().translate([cx, cy]).scale(r).rotate([rot[0], rot[1], wrap180(heading) * mix]).clipAngle(90);
       projRef.current = proj;
       const path = geoPath(proj, ctx);
       ctx.clearRect(0, 0, w, w);
@@ -294,30 +306,39 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
         }
         ctx.globalAlpha = 1;
       }
-      // the plane, seen from behind and above (nose to the top of the screen)
-      if (rp && flight && geoDistance(flight.pos, [-rot[0], -rot[1]]) < Math.PI / 2) {
-        const a = proj(flight.pos); const b = proj(flight.ahead);
+      // the plane: the same outline icon as the Ask Aero button (blue tail, red nose),
+      // seen from behind and above. It stays (fading) while the camera pulls away.
+      const shownFlight = flight ?? (camMix > 0.02 ? lastFlight : null);
+      if (shownFlight && geoDistance(shownFlight.pos, [-rot[0], -rot[1]]) < Math.PI / 2) {
+        const a = proj(shownFlight.pos); const b = proj(shownFlight.ahead);
         if (a && b) {
           const ang = Math.hypot(b[0] - a[0], b[1] - a[1]) > 0.01 ? Math.atan2(b[1] - a[1], b[0] - a[0]) : -Math.PI / 2;
-          const k = 1 + 1.0 * mix;
-          ctx.save(); ctx.translate(a[0], a[1]); ctx.rotate(ang); ctx.scale(k, k * Math.cos((bank * Math.PI) / 180));
-          ctx.shadowColor = 'rgba(20,40,90,0.35)'; ctx.shadowBlur = 10 * mix; ctx.shadowOffsetX = 0; ctx.shadowOffsetY = 12 * mix;
-          ctx.fillStyle = '#fff'; ctx.strokeStyle = '#dc2626'; ctx.lineWidth = 1.5 / k;
-          ctx.beginPath();
-          ctx.moveTo(11, 0); ctx.lineTo(-3, -3); ctx.lineTo(-4, -10); ctx.lineTo(-7, -10); ctx.lineTo(-6, -2.5); ctx.lineTo(-10, -1.8); ctx.lineTo(-11, -4); ctx.lineTo(-13, -4); ctx.lineTo(-13, 4); ctx.lineTo(-11, 4); ctx.lineTo(-10, 1.8); ctx.lineTo(-6, 2.5); ctx.lineTo(-7, 10); ctx.lineTo(-4, 10); ctx.lineTo(-3, 3);
-          ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
+          const px = 24 + 22 * mix; // size on screen
+          ctx.save();
+          ctx.globalAlpha = rp ? 1 : mix;
+          ctx.translate(a[0], a[1]); ctx.rotate(ang);
+          ctx.scale(1, Math.cos((bank * Math.PI) / 180)); // wings narrow in a bank
+          ctx.rotate(Math.PI / 4); // the icon's nose points up-right
+          ctx.scale(px / 24, px / 24); ctx.translate(-12, -12);
+          ctx.shadowColor = 'rgba(20,40,90,0.35)'; ctx.shadowBlur = 8 * mix; ctx.shadowOffsetY = 10 * mix;
+          const stroke = ctx.createLinearGradient(3, 21, 21, 3);
+          stroke.addColorStop(0.5, '#2563eb'); stroke.addColorStop(0.5, '#dc2626');
+          ctx.strokeStyle = stroke; ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+          ctx.stroke(getPlanePath());
+          ctx.restore();
         }
       }
       // where we're heading
-      if (rp && mix > 0.6) {
-        const next = rp.stops.find((st) => st.u > progress + 1e-6);
+      const hudRp = rp ?? lastRp;
+      if (hudRp && mix > 0.6) {
+        const next = hudRp.stops.find((st) => st.u > progress + 1e-6);
         ctx.save();
         ctx.globalAlpha = Math.min(1, (mix - 0.6) / 0.4);
         ctx.font = '600 13px Inter, system-ui, sans-serif';
         ctx.textAlign = 'center';
         ctx.shadowColor = 'rgba(15,30,70,0.5)'; ctx.shadowBlur = 6;
         ctx.fillStyle = '#fff';
-        ctx.fillText(next ? `Heading to ${next.name}` : `Arrived in ${rp.stops[rp.stops.length - 1].name}`, w / 2, 26);
+        ctx.fillText(rp && next ? `Heading to ${next.name}` : `Arrived in ${hudRp.stops[hudRp.stops.length - 1].name}`, w / 2, 26);
         ctx.restore();
       }
       // edge shading
