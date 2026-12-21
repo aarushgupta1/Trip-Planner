@@ -1053,6 +1053,8 @@ export default function CalendarBoard({
             <HotelsSidebar
               hotels={hotels}
               attractions={attractions}
+              canUpload={isOnline}
+              onTicketAdded={(id, url) => setAttractions((prev) => prev.map((a) => (a.id === id ? { ...a, ticket_urls: [...(a.ticket_urls ?? []), url] } : a)))}
               onOpenEvent={(a) => { if (a.scheduled_date) setCurrentPage(pageForDate(TRIP_DATES, a.scheduled_date, daysPerPage)); setEditingAttraction(a); setSidebarOpen(false); }}
               onAddHotel={() => { setHotelModalState({ mode: 'add' }); setSidebarOpen(false); }}
               onHotelClick={(hotel) => { setHotelModalState({ mode: 'edit', hotel }); setSidebarOpen(false); }}
@@ -1108,7 +1110,6 @@ export default function CalendarBoard({
                 represent permanently different things, not a preference to
                 flip back and forth. */}
             <div className="flex items-center justify-between gap-2 bg-gray-50 dark:bg-gray-950/40 border-b border-gray-100 dark:border-gray-800 px-2 py-1 shrink-0">
-              <TempToggle />
               {/* "Up next" — the very next timed event from now, so you can
                   tell what's coming without paging through the calendar.
                   Clicking it jumps straight to that event. Hidden once
@@ -1222,6 +1223,11 @@ export default function CalendarBoard({
                   </button>
                 )}
               </div>
+            </div>
+
+            {/* Temperature unit, tucked under the Aero button */}
+            <div className="flex justify-end bg-white dark:bg-gray-900 border-b border-gray-100 dark:border-gray-800 px-2 py-1 shrink-0">
+              <TempToggle />
             </div>
 
             {/* Header row: time-label spacer + day names */}

@@ -3,13 +3,16 @@
 import { useState } from 'react';
 import { Attraction, Hotel } from '@/lib/types';
 import HotelCard from './HotelCard';
-import { TICKET_IMAGE_EXTENSION_RE, ticketFilename } from '@/lib/tickets';
-import { Plus, BedDouble, X, FileText, ChevronDown, Ticket } from 'lucide-react';
+import { TICKET_IMAGE_EXTENSION_RE, ticketFilename, uploadTicketFile } from '@/lib/tickets';
+import { MAX_TICKET_FILE_SIZE_LABEL, isTicketFileTooLarge } from '@/lib/ticketLimits';
+import { Plus, BedDouble, X, FileText, ChevronDown } from 'lucide-react';
 
 interface HotelsSidebarProps {
   hotels: Hotel[];
   attractions?: Attraction[];
   onOpenEvent?: (attraction: Attraction) => void;
+  onTicketAdded?: (attractionId: string, url: string) => void;
+  canUpload?: boolean;
   onAddHotel: () => void;
   onHotelClick: (hotel: Hotel) => void;
   onClose?: () => void;
@@ -20,12 +23,41 @@ export default function HotelsSidebar({
   hotels,
   attractions = [],
   onOpenEvent,
+  onTicketAdded,
+  canUpload = true,
   onAddHotel,
   onHotelClick,
   onClose,
   readOnly = false,
 }: HotelsSidebarProps) {
   const [docsOpen, setDocsOpen] = useState(true);
+  const [adding, setAdding] = useState(false);
+  const [targetId, setTargetId] = useState('');
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const eventChoices = attractions
+    .filter((a) => a.scheduled_date)
+    .sort((a, b) => a.scheduled_date!.localeCompare(b.scheduled_date!) || (a.start_time ?? '').localeCompare(b.start_time ?? ''));
+  const chosenId = eventChoices.some((a) => a.id === targetId) ? targetId : (eventChoices[0]?.id ?? '');
+
+  const handleFile = async (file: File | undefined) => {
+    if (!file || !chosenId) return;
+    if (isTicketFileTooLarge(file)) {
+      setUploadError(`"${file.name}" is over the ${MAX_TICKET_FILE_SIZE_LABEL} limit.`);
+      return;
+    }
+    setUploadError(null);
+    setUploading(true);
+    try {
+      const url = await uploadTicketFile(chosenId, file);
+      onTicketAdded?.(chosenId, url);
+      setAdding(false);
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : "Couldn't upload that file.");
+    } finally {
+      setUploading(false);
+    }
+  };
   // Every ticket or document attached to any event, newest events last.
   const docs = attractions
     .filter((a) => (a.ticket_urls?.length ?? 0) > 0)
@@ -41,20 +73,52 @@ export default function HotelsSidebar({
           className="flex w-full items-center justify-between gap-2 px-4 py-3 bg-gray-50 dark:bg-gray-950/40 text-left"
         >
           <span className="flex items-center gap-2">
-            <Ticket size={14} className="text-gray-500 dark:text-gray-400" />
-            <span className="font-semibold text-gray-700 dark:text-gray-200 text-sm">Tickets &amp; documents</span>
+            <span className="font-semibold text-gray-700 dark:text-gray-200 text-sm whitespace-nowrap">Tickets &amp; documents</span>
             <span className="text-xs text-gray-400 bg-gray-200 dark:bg-gray-800 px-1.5 py-0.5 rounded-full">{docs.length}</span>
           </span>
           <ChevronDown size={14} className={['text-gray-400 transition-transform', docsOpen ? '' : '-rotate-90'].join(' ')} />
         </button>
         {docsOpen && (
-          <div className="max-h-52 overflow-y-auto p-3 flex flex-col gap-1.5">
+          <div className="p-3 flex flex-col gap-2">
+            {canUpload && eventChoices.length > 0 && (
+              adding ? (
+                <div className="rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50/50 dark:bg-blue-950/30 p-2 flex flex-col gap-1.5">
+                  <label className="text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Attach to event</label>
+                  <select
+                    value={chosenId}
+                    onChange={(e) => setTargetId(e.target.value)}
+                    className="w-full rounded-md border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-1.5 py-1 text-xs text-gray-700 dark:text-gray-200"
+                  >
+                    {eventChoices.map((a) => (
+                      <option key={a.id} value={a.id}>{a.scheduled_date!.slice(5)} · {a.name}</option>
+                    ))}
+                  </select>
+                  <div className="flex gap-1.5">
+                    <label className={['flex-1 cursor-pointer rounded-md bg-blue-600 px-2 py-1 text-center text-xs font-semibold text-white hover:bg-blue-700', uploading ? 'opacity-60 pointer-events-none' : ''].join(' ')}>
+                      {uploading ? 'Uploading…' : 'Choose file'}
+                      <input type="file" accept="image/*,application/pdf" className="hidden" disabled={uploading}
+                        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; handleFile(f); }} />
+                    </label>
+                    <button onClick={() => { setAdding(false); setUploadError(null); }} className="rounded-md border border-gray-200 dark:border-gray-700 px-2 py-1 text-xs text-gray-500 dark:text-gray-400">Cancel</button>
+                  </div>
+                  {uploadError && <p className="text-[11px] font-medium text-red-500">{uploadError}</p>}
+                </div>
+              ) : (
+                <button
+                  onClick={() => setAdding(true)}
+                  className="flex items-center justify-center gap-1 w-full rounded-lg border border-dashed border-gray-300 dark:border-gray-600 px-2 py-1.5 text-xs font-medium text-gray-500 dark:text-gray-400 hover:border-blue-400 hover:text-blue-600 dark:hover:text-blue-400 transition-colors"
+                >
+                  <Plus size={12} />
+                  Add document
+                </button>
+              )
+            )}
             {docs.length === 0 ? (
-              <p className="text-xs leading-relaxed text-gray-400 dark:text-gray-500 text-center py-2">
-                Tickets you attach to events show up here.
+              <p className="text-xs leading-relaxed text-gray-400 dark:text-gray-500 text-center py-1">
+                Tickets and documents you attach to events show up here.
               </p>
             ) : (
-              docs.map(({ url, event }) => {
+              <div className="max-h-44 overflow-y-auto flex flex-col gap-1.5">{docs.map(({ url, event }) => {
                 const name = ticketFilename(url);
                 const isImage = TICKET_IMAGE_EXTENSION_RE.test(name);
                 return (
@@ -78,7 +142,7 @@ export default function HotelsSidebar({
                     </div>
                   </div>
                 );
-              })
+              })}</div>
             )}
           </div>
         )}
