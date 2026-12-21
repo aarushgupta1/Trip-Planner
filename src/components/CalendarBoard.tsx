@@ -21,7 +21,7 @@ import { useTrip } from './TripProvider';
 import { canSeeAttraction } from '@/lib/visibility';
 import type { TripPerson } from '@/app/trips/actions';
 import type { HomeWeather } from '@/app/trips/extras';
-import { DayWeather, HourlyWeather, weatherCodeInfo, weatherKindLabel } from '@/lib/weather';
+import { DayWeather, HourlyWeather, feelsNote, weatherCodeInfo, weatherKindLabel } from '@/lib/weather';
 import { getDayHourly, getTripTravelSegments } from '@/app/trips/extras';
 import { getWordOfDay } from '@/lib/wordOfDay';
 import { TravelSegment, TravelMode } from '@/lib/travel';
@@ -143,6 +143,9 @@ function HomeChip({ name, weather, label, arriving = false }: { name: string; we
           <span className="text-gray-300 dark:text-gray-600">/{weather.low}°</span>
         </div>
       )}
+      {weather && feelsNote(weather) && (
+        <div className="text-[9px] text-gray-400 dark:text-gray-500" title="What the temperature actually feels like, with wind and humidity">{feelsNote(weather)}</div>
+      )}
     </div>
   );
 }
@@ -258,6 +261,9 @@ function DayHeader({
                         <span className="font-medium">{cityWeather.high}°</span>
                         <span className="text-gray-300 dark:text-gray-600">/{cityWeather.low}°</span>
                       </div>
+                      {feelsNote(cityWeather) && (
+                        <div className="text-[9px] text-gray-400 dark:text-gray-500" title="What the temperature actually feels like, with wind and humidity">{feelsNote(cityWeather)}</div>
+                      )}
                     </div>
                   );
                 })()}

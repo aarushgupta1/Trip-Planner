@@ -7,6 +7,8 @@ export interface DayWeather {
   high: number; // °F
   low: number; // °F
   code: number; // WMO weather code
+  feelsHigh?: number; // °F, "feels like" at the warmest point
+  feelsLow?: number; // °F, "feels like" at the coolest point
   // forecast: live forecast (within ~16 days); observed: recorded weather for
   // a day that has already happened; typical: average of the same calendar
   // days over the last 10 years, used when the trip is further out than any
@@ -18,6 +20,8 @@ interface DailyBlock {
   time: string[];
   temperature_2m_max: (number | null)[];
   temperature_2m_min: (number | null)[];
+  apparent_temperature_max?: (number | null)[];
+  apparent_temperature_min?: (number | null)[];
   weathercode: (number | null)[];
 }
 
@@ -25,6 +29,18 @@ interface Reading {
   high: number;
   low: number;
   code: number;
+  feelsHigh?: number;
+  feelsLow?: number;
+}
+
+// "Feels like" is only worth showing when it's noticeably different.
+export const FEELS_LIKE_GAP = 5;
+
+export function feelsNote(w: { high: number; low: number; feelsHigh?: number; feelsLow?: number }): string | null {
+  const { feelsHigh, feelsLow } = w;
+  if (feelsHigh == null || feelsLow == null) return null;
+  if (Math.abs(feelsHigh - w.high) < FEELS_LIKE_GAP && Math.abs(feelsLow - w.low) < FEELS_LIKE_GAP) return null;
+  return `feels ${feelsHigh}°/${feelsLow}°`;
 }
 
 const DAY_MS = 86_400_000;
@@ -66,7 +82,12 @@ export function averageReadings(readings: Reading[]): Reading | null {
       code = c;
     }
   }
-  return { high: Math.round(high), low: Math.round(low), code };
+  const out: Reading = { high: Math.round(high), low: Math.round(low), code };
+  const fh = readings.filter((r) => r.feelsHigh != null);
+  const fl = readings.filter((r) => r.feelsLow != null);
+  if (fh.length > 0) out.feelsHigh = Math.round(fh.reduce((n, r) => n + r.feelsHigh!, 0) / fh.length);
+  if (fl.length > 0) out.feelsLow = Math.round(fl.reduce((n, r) => n + r.feelsLow!, 0) / fl.length);
+  return out;
 }
 
 function readDaily(daily: DailyBlock | undefined): Map<string, Reading> {
@@ -76,7 +97,15 @@ function readDaily(daily: DailyBlock | undefined): Map<string, Reading> {
     const low = daily.temperature_2m_min[i];
     const code = daily.weathercode[i];
     if (high == null || low == null || code == null) return;
-    out.set(day, { high: Math.round(high), low: Math.round(low), code });
+    const feelsHigh = daily.apparent_temperature_max?.[i];
+    const feelsLow = daily.apparent_temperature_min?.[i];
+    out.set(day, {
+      high: Math.round(high),
+      low: Math.round(low),
+      code,
+      ...(feelsHigh != null ? { feelsHigh: Math.round(feelsHigh) } : {}),
+      ...(feelsLow != null ? { feelsLow: Math.round(feelsLow) } : {}),
+    });
   });
   return out;
 }
@@ -92,7 +121,7 @@ async function fetchDaily(url: string): Promise<Map<string, Reading>> {
   }
 }
 
-const DAILY = 'daily=temperature_2m_max,temperature_2m_min,weathercode&temperature_unit=fahrenheit';
+const DAILY = 'daily=temperature_2m_max,temperature_2m_min,apparent_temperature_max,apparent_temperature_min,weathercode&temperature_unit=fahrenheit';
 
 function archiveUrl(city: TripCity, start: string, end: string): string {
   return (
@@ -220,6 +249,7 @@ export async function getWeatherForDates(trip: Pick<Trip, 'start_date' | 'end_da
 export interface HourlyPoint {
   hour: number; // 0–23, local to the city
   temp: number; // °F
+  feels?: number; // °F, "feels like"
   code: number; // WMO weather code
   // Forecasts give a chance of rain; recorded and typical days give how much
   // actually fell (inches).
@@ -236,6 +266,7 @@ export interface HourlyWeather {
 interface HourlyBlock {
   time: string[];
   temperature_2m: (number | null)[];
+  apparent_temperature?: (number | null)[];
   weather_code?: (number | null)[];
   weathercode?: (number | null)[];
   precipitation_probability?: (number | null)[];
@@ -255,6 +286,7 @@ export function parseHourlyBlock(block: HourlyBlock | undefined, rain: 'chance' 
     out.push({
       hour: Number(t.slice(11, 13)),
       temp: Math.round(temp),
+      ...(block.apparent_temperature?.[i] != null ? { feels: Math.round(block.apparent_temperature[i]!) } : {}),
       code,
       rain: raw == null ? null : { kind: rain, value: rain === 'chance' ? Math.round(raw) : Math.round(raw * 100) / 100 },
     });
@@ -271,9 +303,11 @@ export function averageHourly(days: HourlyPoint[][]): HourlyPoint[] {
     if (samples.length === 0) continue;
     const avg = averageReadings(samples.map((p) => ({ high: p.temp, low: p.temp, code: p.code })));
     const rains = samples.map((p) => p.rain?.value).filter((v): v is number => typeof v === 'number');
+    const feels = samples.map((p) => p.feels).filter((v): v is number => typeof v === 'number');
     out.push({
       hour,
       temp: avg!.high,
+      ...(feels.length ? { feels: Math.round(feels.reduce((a, b) => a + b, 0) / feels.length) } : {}),
       code: avg!.code,
       rain: rains.length ? { kind: 'amount', value: Math.round((rains.reduce((a, b) => a + b, 0) / rains.length) * 100) / 100 } : null,
     });
@@ -281,7 +315,7 @@ export function averageHourly(days: HourlyPoint[][]): HourlyPoint[] {
   return out;
 }
 
-const HOURLY = 'hourly=temperature_2m,weather_code,precipitation_probability,precipitation&temperature_unit=fahrenheit&precipitation_unit=inch';
+const HOURLY = 'hourly=temperature_2m,apparent_temperature,weather_code,precipitation_probability,precipitation&temperature_unit=fahrenheit&precipitation_unit=inch';
 
 async function fetchHourly(url: string, rain: 'chance' | 'amount'): Promise<HourlyPoint[]> {
   try {

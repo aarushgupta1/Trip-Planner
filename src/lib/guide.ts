@@ -1,7 +1,7 @@
 import { Attraction, Category, Hotel } from './types';
 import { Trip, getCitiesForDate } from './trip';
 import { SELECTABLE_CATEGORIES, TripType, categoriesForTripType, getHotelDates } from './utils';
-import { DayWeather, weatherCodeInfo } from './weather';
+import { DayWeather, feelsNote, weatherCodeInfo } from './weather';
 import { ItineraryIssue } from './itineraryCheck';
 
 // Shared between the guide's server action and its chat panel.
@@ -57,7 +57,7 @@ export function buildGuideContext(input: {
   for (const date of dates) {
     const cities = getCitiesForDate(trip.cities, date).map((c) => c.name).join(' + ') || 'unknown city';
     const w = (weather[date] ?? [])
-      .map((x) => `${weatherCodeInfo(x.code).label} ${x.high}°/${x.low}°F${x.kind === 'typical' ? ' (historical average)' : ''}`)
+      .map((x) => `${weatherCodeInfo(x.code).label} ${x.high}°/${x.low}°F${feelsNote(x) ? ` (${feelsNote(x)?.replace('feels', 'feels like')}F)` : ''}${x.kind === 'typical' ? ' (historical average)' : ''}`)
       .join(', ');
     const legNote = [from && date === dates[0] ? `traveller arrives from ${from}` : '', to && date === dates[dates.length - 1] ? `traveller returns to ${to}` : '']
       .filter(Boolean)

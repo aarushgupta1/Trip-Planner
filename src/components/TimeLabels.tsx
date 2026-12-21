@@ -5,7 +5,7 @@ import {
   LODGING_BAR_PX,
   formatHour,
 } from '@/lib/timeUtils';
-import { HourlyPoint, weatherCodeInfo } from '@/lib/weather';
+import { FEELS_LIKE_GAP, HourlyPoint, weatherCodeInfo } from '@/lib/weather';
 
 // The hour labels down the left edge. While a day's hourly weather is on, each
 // hour also shows its weather right beside the time.
@@ -40,7 +40,7 @@ export default function TimeLabels({ widthPx = 64, hourly = null }: { widthPx?: 
               {point && info && (
                 <span
                   className="mr-1.5 flex items-center gap-0.5 whitespace-nowrap text-[10px] leading-none text-gray-700 dark:text-gray-200"
-                  title={`${formatHour(hour)}: ${info.label}, ${point.temp}°${rain}`}
+                  title={`${formatHour(hour)}: ${info.label}, ${point.temp}°${point.feels != null && Math.abs(point.feels - point.temp) >= FEELS_LIKE_GAP ? ` (feels like ${point.feels}°)` : ''}${rain}`}
                 >
                   <span className="text-[11px]">{info.icon}</span>
                   <span className="font-semibold tabular-nums">{point.temp}°</span>

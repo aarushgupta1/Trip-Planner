@@ -76,3 +76,22 @@ describe('hourly weather', () => {
     expect(averageHourly([])).toEqual([]);
   });
 });
+
+import { feelsNote, averageReadings as avgReadings } from '@/lib/weather';
+describe('feels like', () => {
+  it('only shows when it differs by 5 degrees or more', () => {
+    expect(feelsNote({ high: 40, low: 30, feelsHigh: 38, feelsLow: 28 })).toBeNull();
+    expect(feelsNote({ high: 40, low: 30, feelsHigh: 31, feelsLow: 22 })).toBe('feels 31°/22°');
+    expect(feelsNote({ high: 40, low: 30 })).toBeNull();
+  });
+  it('averages feels-like across years', () => {
+    expect(avgReadings([
+      { high: 80, low: 60, code: 0, feelsHigh: 84, feelsLow: 60 },
+      { high: 90, low: 70, code: 0, feelsHigh: 96, feelsLow: 70 },
+    ])).toEqual({ high: 85, low: 65, code: 0, feelsHigh: 90, feelsLow: 65 });
+  });
+  it('reads hourly feels-like', () => {
+    const pts = parseHourlyBlock({ time: ['2026-01-01T08:00'], temperature_2m: [30.2], apparent_temperature: [21.6], weather_code: [0] }, 'chance');
+    expect(pts[0].feels).toBe(22);
+  });
+});
