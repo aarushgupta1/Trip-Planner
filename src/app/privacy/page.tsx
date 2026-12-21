@@ -44,7 +44,7 @@ export default function PrivacyPage() {
             <List
               items={[
                 <><strong>Account details:</strong> your email address, your name, and your password (stored only as a secure hash by our authentication provider).</>,
-                <><strong>Trip content you add:</strong> trips, dates, cities, events, lodging, notes, travel details, tickets and documents, packing items, and the people you invite to a trip.</>,
+                <><strong>Trip content you add:</strong> trips, dates, cities, events, lodging, the shared Travelpad and other notes, travel details, tickets and documents (attached to an event or to the whole trip), packing items, and the people you invite to a trip.</>,
                 <><strong>Photos:</strong> pictures you upload to a trip’s Photos album, along with the date and time they were taken. We do not read or store the GPS location embedded in a photo.</>,
                 <><strong>Conversations with Aero:</strong> the messages you send to the Aero assistant, and its replies.</>,
                 <><strong>Voice:</strong> if you use voice mode, your browser converts your speech to text on your device or through your browser’s speech service. We receive only the resulting text.</>,
@@ -52,7 +52,7 @@ export default function PrivacyPage() {
                 <><strong>Basic technical data:</strong> standard server logs such as IP address, browser type and request times, used to keep the service running and secure.</>,
               ]}
             />
-            <p>We do not use advertising or analytics trackers. We use only the cookies and local storage needed to keep you signed in and to remember your settings and offline data.</p>
+            <p>We do not use advertising or analytics trackers. We use only the cookies and local storage needed to keep you signed in and to remember your settings (such as your °F/°C choice) and offline data on your device.</p>
           </Section>
 
           <Section title="How we use it">
@@ -68,7 +68,7 @@ export default function PrivacyPage() {
           <Section title="Who can see your content">
             <p>
               Everyone you add to a trip can see and edit that trip’s content, including events, lodging, photos and your name.
-              Tickets and documents are visible to trip members. Anyone you give a shared album link to can view that album
+              The Travelpad, tickets and documents are visible to trip members. Uploaded tickets and documents are stored at web addresses that are hard to guess but not password-protected, so only share a link to one if you are comfortable with anyone holding it being able to open it. Anyone you give a shared album link to can view that album
               without signing in, until you turn the link off.
             </p>
           </Section>
@@ -128,7 +128,7 @@ export default function PrivacyPage() {
           <Section title="Contact">
             <p>
               Questions or requests about your data? Contact the app’s operator at{' '}
-              <a href="mailto:privacy@example.com" className="text-blue-600 dark:text-blue-400 hover:underline">privacy@example.com</a>.
+              <a href="mailto:sudeep@mathisys.com" className="text-blue-600 dark:text-blue-400 hover:underline">sudeep@mathisys.com</a>.
             </p>
           </Section>
         </div>

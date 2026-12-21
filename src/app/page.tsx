@@ -185,7 +185,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
             )}
           </div>
         )}
-        <p className="mt-10 text-center text-xs text-gray-400 dark:text-gray-500">
+        <p className="mt-28 pb-6 text-center text-xs text-gray-400 dark:text-gray-500">
           <Link href="/privacy" className="hover:underline">Privacy Policy</Link>
         </p>
       </div>
