@@ -1,6 +1,6 @@
 'use server';
 
-import { getAttractions } from '@/app/actions';
+import { getAttractions, getHotels } from '@/app/actions';
 import { getTrip } from '@/app/trips/actions';
 import { getTravelSegments, TravelSegment } from '@/lib/travel';
 import { getCitiesForDate, type TripCity, type TripPlace } from '@/lib/trip';
@@ -27,8 +27,8 @@ export async function getTripExtras(tripId: string): Promise<TripExtras> {
   const [weather, homeWeather, travelSegments] = await Promise.all([
     getWeatherForDates(trip).catch(() => ({})),
     getHomeWeather(trip),
-    getAttractions(tripId)
-      .then((attractions) => getTravelSegments(attractions))
+    Promise.all([getAttractions(tripId), getHotels(tripId)])
+      .then(([attractions, hotels]) => getTravelSegments(attractions, hotels))
       .catch(() => ({})),
   ]);
   return { weather, homeWeather, travelSegments };
@@ -40,8 +40,8 @@ export async function getTripExtras(tripId: string): Promise<TripExtras> {
 export async function getTripTravelSegments(tripId: string): Promise<Record<string, TravelSegment>> {
   const trip = await getTrip(tripId); // null if it isn't yours — RLS
   if (!trip) return {};
-  return getAttractions(tripId)
-    .then((attractions) => getTravelSegments(attractions))
+  return Promise.all([getAttractions(tripId), getHotels(tripId)])
+    .then(([attractions, hotels]) => getTravelSegments(attractions, hotels))
     .catch(() => ({}));
 }
 

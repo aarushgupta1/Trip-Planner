@@ -476,7 +476,7 @@ export default function CalendarBoard({
     .filter((a) => a.scheduled_date && a.start_time)
     .map((a) => `${a.id}|${a.scheduled_date}|${a.start_time}|${a.location ?? ''}`)
     .sort()
-    .join(';');
+    .join(';') + '#' + hotels.map((h) => `${h.id}|${h.location ?? ''}|${h.check_in}|${h.check_out}|${(h.assigned_dates ?? []).join(',')}`).sort().join(';');
   const firstSig = useRef<string | null>(null);
   useEffect(() => {
     if (firstSig.current === null) { firstSig.current = segmentsSig; return; }

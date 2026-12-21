@@ -16,7 +16,7 @@ import {
   timeToMinutes,
   minutesToTime,
 } from '@/lib/timeUtils';
-import { TravelSegment, TravelMode, segmentMinutes, formatDistance, isEstimatedMode } from '@/lib/travel';
+import { TravelSegment, TravelMode, segmentMinutes, formatDistance, isEstimatedMode, startLegKey, endLegKey } from '@/lib/travel';
 import AttractionBlock from './AttractionBlock';
 import { Footprints, Bus, Car, TrainFront, ChevronDown, AlertTriangle, BedDouble } from 'lucide-react';
 
@@ -37,9 +37,12 @@ const TRAVEL_MODE_OPTIONS = [
 const MIN_GAP_PX = 24; // below this the gap is too tight to fit a badge without overlapping events
 
 function TravelBadge({
-  top, height, segment, mode, onModeChange, insufficient, availableMinutes,
+  top, height, segment, mode, onModeChange, insufficient, availableMinutes, dots = 'both', caption,
 }: {
   top: number; height: number; segment: TravelSegment; mode: TravelMode; onModeChange: (mode: TravelMode) => void;
+  // Which ends of the dashed line get a dot (a leg to/from lodging only has an event at one end).
+  dots?: 'both' | 'top' | 'bottom';
+  caption?: string;
   // True when the actual gap between these two events is shorter than the
   // estimated travel time for the currently selected mode — i.e. this plan
   // probably doesn't leave enough time to get there.
@@ -63,15 +66,15 @@ function TravelBadge({
   const baseTitle = (estimated ? 'Estimated from typical travel speeds' : 'Estimated driving time (real route)') + ' — click to change how you\'re getting there';
   const title = insufficient
     ? `Only ${availableMinutes} min between these events, but getting there takes ~${minutes} min. ${baseTitle}`
-    : baseTitle;
+    : `${caption ? `${caption}. ` : ''}${baseTitle}`;
 
   return (
     <div ref={ref} className="absolute left-1 right-1 z-10" style={{ top, height }}>
       {/* connector line running from the event above to the event below, so the
           badge reads as sitting "on the path between them" rather than floating */}
       <div className={['absolute left-1/2 top-0 bottom-0 -translate-x-1/2 border-l-2 border-dashed pointer-events-none', insufficient ? 'border-red-300 dark:border-red-700' : 'border-gray-300 dark:border-gray-600'].join(' ')} />
-      <div className={['absolute left-1/2 top-0 -translate-x-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full pointer-events-none', insufficient ? 'bg-red-300 dark:bg-red-700' : 'bg-gray-300 dark:bg-gray-600'].join(' ')} />
-      <div className={['absolute left-1/2 bottom-0 -translate-x-1/2 translate-y-1/2 w-1.5 h-1.5 rounded-full pointer-events-none', insufficient ? 'bg-red-300 dark:bg-red-700' : 'bg-gray-300 dark:bg-gray-600'].join(' ')} />
+      {dots !== 'bottom' && <div className={['absolute left-1/2 top-0 -translate-x-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full pointer-events-none', insufficient ? 'bg-red-300 dark:bg-red-700' : 'bg-gray-300 dark:bg-gray-600'].join(' ')} />}
+      {dots !== 'top' && <div className={['absolute left-1/2 bottom-0 -translate-x-1/2 translate-y-1/2 w-1.5 h-1.5 rounded-full pointer-events-none', insufficient ? 'bg-red-300 dark:bg-red-700' : 'bg-gray-300 dark:bg-gray-600'].join(' ')} />}
 
       <button
         type="button"
@@ -327,6 +330,41 @@ export default function DayColumn({ startLodging = null, endLodging = null, onLo
             />
           );
         })}
+
+        {/* Lodging → first event, and last event → lodging. */}
+        {(() => {
+          const first = timedAttractions[0];
+          const last = timedAttractions[timedAttractions.length - 1];
+          const out: React.ReactNode[] = [];
+          const LEG_PX = 48;
+          if (startLodging && first) {
+            const key = startLegKey(date, first.id);
+            const seg = travelSegments[key];
+            const eventTop = getEventTop(first.start_time!);
+            if (seg && eventTop >= MIN_GAP_PX) {
+              const top = Math.max(0, eventTop - LEG_PX);
+              out.push(
+                <TravelBadge key={key} top={top} height={eventTop - top} segment={seg} mode={travelModes[key] ?? 'walk'}
+                  onModeChange={(m) => onTravelModeChange(key, m)} insufficient={false} availableMinutes={0}
+                  dots="bottom" caption={`From ${startLodging.name}`} />
+              );
+            }
+          }
+          if (endLodging && last) {
+            const key = endLegKey(date, last.id);
+            const seg = travelSegments[key];
+            const lastBottom = getEventTop(last.start_time!) + (localHeights[last.id] ?? getEventHeight(last.start_time!, last.end_time));
+            const height = Math.min(LEG_PX, gridHeight - lastBottom);
+            if (seg && height >= MIN_GAP_PX) {
+              out.push(
+                <TravelBadge key={key} top={lastBottom} height={height} segment={seg} mode={travelModes[key] ?? 'walk'}
+                  onModeChange={(m) => onTravelModeChange(key, m)} insufficient={false} availableMinutes={0}
+                  dots="top" caption={`To ${endLodging.name}`} />
+              );
+            }
+          }
+          return out;
+        })()}
       </div>
       <LodgingBar hotel={endLodging} kind="end" onClick={onLodgingClick} />
     </div>
