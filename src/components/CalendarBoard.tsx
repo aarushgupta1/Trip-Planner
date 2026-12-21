@@ -434,7 +434,7 @@ export default function CalendarBoard({
   const [showGuide, setShowGuide] = useState(false);
   const [showPacking, setShowPacking] = useState(false);
   const [showMemories, setShowMemories] = useState(false);
-  // Photos other people added since you last opened Memories (the badge).
+  // Photos other people added since you last opened Photos (the badge).
   const [newPhotos, setNewPhotos] = useState(0);
   const memoriesOpenRef = useRef(false);
   useEffect(() => { memoriesOpenRef.current = showMemories; }, [showMemories]);
@@ -486,7 +486,7 @@ export default function CalendarBoard({
     }, 1500);
     return () => clearTimeout(t);
   }, [segmentsSig, trip.id, isOnline]);
-  // Load the count, keep it current as others add photos, and clear it once you open Memories.
+  // Load the count, keep it current as others add photos, and clear it once you open Photos.
   useEffect(() => {
     getUnseenPhotoCount(trip.id).then(setNewPhotos).catch(() => {});
     const client = getSupabaseClient();
@@ -957,7 +957,7 @@ export default function CalendarBoard({
   };
 
   const handleAttractionCreated = (attraction: Attraction) => {
-    setAttractions((prev) => [...prev, attraction]);
+    setAttractions((prev) => (prev.some((a) => a.id === attraction.id) ? prev : [...prev, attraction]));
   };
 
   // Undoing re-inserts the exact row that was just deleted (same id and
@@ -1029,7 +1029,7 @@ export default function CalendarBoard({
                   title="Trip photos"
                 >
                   <Camera size={16} className="text-blue-600" />
-                  Memories
+                  Photos
                 </button>
                 {newPhotos > 0 && (
                   <span
@@ -1306,7 +1306,7 @@ export default function CalendarBoard({
         <PackingPanel tripId={trip.id} onClose={() => setShowPacking(false)} />
       </SlideIn>
 
-      <SlideIn open={showMemories} label="Memories" storageKey="memories" defaultWidth={460} minWidth={360} onSize={onPanelSize}>
+      <SlideIn open={showMemories} label="Photos" storageKey="memories" defaultWidth={460} minWidth={360} onSize={onPanelSize}>
         <MemoriesPanel tripId={trip.id} onClose={() => setShowMemories(false)} />
       </SlideIn>
 
@@ -1317,6 +1317,8 @@ export default function CalendarBoard({
           placesEnabled={placesEnabled}
           attractions={attractions}
           onAddSuggestion={setGuideSuggestion}
+          onEventsAdded={(events) => events.forEach(handleAttractionCreated)}
+          onEventRemoved={(id) => setAttractions((prev) => prev.filter((a) => a.id !== id))}
           onClose={() => setShowGuide(false)}
         />
       </SlideIn>

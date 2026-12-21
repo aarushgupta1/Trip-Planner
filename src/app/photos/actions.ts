@@ -121,9 +121,9 @@ export async function revokeAlbumLink(tripId: string): Promise<{ ok: true } | { 
   return { ok: true };
 }
 
-// ---- "new photos" count on the Memories button ----
+// ---- "new photos" count on the Photos button ----
 
-// Photos other people added since you last opened Memories for this trip
+// Photos other people added since you last opened Photos for this trip
 // (everyone else's photos, if you've never opened it).
 export async function getUnseenPhotoCount(tripId: string): Promise<number> {
   if (!isSupabaseConfigured()) return 0;

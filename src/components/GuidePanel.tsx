@@ -2,8 +2,9 @@
 
 import { useEffect, useRef, useState, useTransition } from 'react';
 import AeroPlaneIcon from './AeroPlaneIcon';
-import { AudioLines, CalendarPlus, Mic, Send, Square, Volume2, X } from 'lucide-react';
-import { askGuide } from '@/app/guide/actions';
+import { AudioLines, CalendarPlus, Check, Mic, Send, Square, Undo2, Volume2, X } from 'lucide-react';
+import { addGuideEvents, askGuide } from '@/app/guide/actions';
+import { deleteAttraction } from '@/app/actions';
 import { Attraction } from '@/lib/types';
 import { GuideMessage, GuideSuggestion } from '@/lib/guide';
 import { CATEGORY_LABELS, formatDateFull, formatTime } from '@/lib/utils';
@@ -13,6 +14,8 @@ import { bargeInSupported, cleanForSpeech, createRecognizer, recognitionSupporte
 interface ChatTurn extends GuideMessage {
   suggestions?: GuideSuggestion[];
   checked?: string[]; // places whose hours etc. were looked up live
+  added?: Attraction[]; // events Aero saved to the calendar itself
+  confirm?: GuideSuggestion[]; // a bigger batch waiting for "Add all"
   failed?: boolean;
 }
 
@@ -22,6 +25,8 @@ export default function GuidePanel({
   placesEnabled,
   attractions,
   onAddSuggestion,
+  onEventsAdded,
+  onEventRemoved,
   onClose,
 }: {
   tripId: string;
@@ -29,12 +34,16 @@ export default function GuidePanel({
   placesEnabled: boolean;
   attractions: Attraction[];
   onAddSuggestion: (s: GuideSuggestion) => void;
+  onEventsAdded: (events: Attraction[]) => void;
+  onEventRemoved: (id: string) => void;
   onClose: () => void;
 }) {
   const { dates } = useTrip();
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [input, setInput] = useState('');
   const [isPending, startTransition] = useTransition();
+  const [undone, setUndone] = useState<Set<string>>(new Set());
+  const [addingAll, setAddingAll] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
 
   // Voice, using the browser's own speech tools:
@@ -229,6 +238,28 @@ export default function GuidePanel({
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [turns, isPending]);
 
+  const undoAdded = async (id: string) => {
+    try {
+      await deleteAttraction(id);
+      onEventRemoved(id);
+      setUndone((prev) => new Set(prev).add(id));
+    } catch {
+      setTurns((prev) => [...prev, { role: 'assistant', content: "Couldn't undo that. Delete it from the calendar instead.", failed: true }]);
+    }
+  };
+
+  const confirmAll = async (turnIndex: number, events: GuideSuggestion[]) => {
+    setAddingAll(true);
+    const result = await addGuideEvents(tripId, events).catch(() => ({ error: "Couldn't add those. Try again." }) as const);
+    setAddingAll(false);
+    if ('error' in result) {
+      setTurns((prev) => [...prev, { role: 'assistant', content: result.error, failed: true }]);
+      return;
+    }
+    onEventsAdded(result.added);
+    setTurns((prev) => prev.map((t, i) => (i === turnIndex ? { ...t, confirm: undefined, added: result.added } : t)));
+  };
+
   const send = (text: string) => {
     const content = text.trim();
     if (!content || isPending) return;
@@ -243,8 +274,9 @@ export default function GuidePanel({
       setTurns((prev) =>
         'error' in result
           ? [...prev, { role: 'assistant', content: result.error, failed: true }]
-          : [...prev, { role: 'assistant', content: result.reply, suggestions: result.suggestions, checked: result.checked }]
+          : [...prev, { role: 'assistant', content: result.reply, suggestions: result.suggestions, checked: result.checked, added: result.added, confirm: result.confirm }]
       );
+      if (!('error' in result) && result.added.length > 0) onEventsAdded(result.added);
       const inVoice = modeRef.current === 'voice';
       if ('error' in result) {
         if (inVoice) listenRef.current('voice');
@@ -336,6 +368,57 @@ export default function GuidePanel({
                   <p className="mt-1.5 text-[11px] text-gray-400 dark:text-gray-500">
                     Checked live on Google Maps: {t.checked.join(', ')}
                   </p>
+                )}
+                {t.added && t.added.length > 0 && (
+                  <ul className="mt-2 space-y-1.5">
+                    {t.added.map((a) => (
+                      <li key={a.id} className="flex items-center justify-between gap-2 rounded-xl border border-green-200 bg-green-50 px-3 py-2 text-xs dark:border-green-900 dark:bg-green-950/30">
+                        <span className="inline-flex min-w-0 items-center gap-1.5 text-green-800 dark:text-green-300">
+                          <Check size={13} className="shrink-0" />
+                          <span className="truncate">
+                            {undone.has(a.id) ? <s>{a.name}</s> : a.name}
+                            {a.scheduled_date ? ` · ${formatDateFull(a.scheduled_date)}` : ''}
+                            {a.start_time ? ` · ${formatTime(a.start_time)}` : ''}
+                          </span>
+                        </span>
+                        {undone.has(a.id) ? (
+                          <span className="shrink-0 text-gray-400">Removed</span>
+                        ) : (
+                          <button onClick={() => undoAdded(a.id)} className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-green-300 px-2 py-1 font-semibold text-green-800 hover:bg-green-100 dark:border-green-800 dark:text-green-300 dark:hover:bg-green-900/40">
+                            <Undo2 size={11} /> Undo
+                          </button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {t.confirm && t.confirm.length > 0 && (
+                  <div className="mt-2 rounded-xl border border-blue-200 p-3 dark:border-blue-900">
+                    <p className="text-xs font-semibold text-gray-900 dark:text-gray-100">Add these {t.confirm.length} events?</p>
+                    <ul className="mt-1.5 space-y-1 text-xs text-gray-600 dark:text-gray-300">
+                      {t.confirm.map((c, j) => (
+                        <li key={j} className="truncate">
+                          {c.name} · {formatDateFull(c.date)}{c.start_time ? ` · ${formatTime(c.start_time)}` : ''}
+                        </li>
+                      ))}
+                    </ul>
+                    <div className="mt-2.5 flex gap-2">
+                      <button
+                        onClick={() => confirmAll(i, t.confirm!)}
+                        disabled={addingAll}
+                        className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                      >
+                        <CalendarPlus size={13} /> {addingAll ? 'Adding…' : 'Add all'}
+                      </button>
+                      <button
+                        onClick={() => setTurns((prev) => prev.map((x, k) => (k === i ? { ...x, confirm: undefined } : x)))}
+                        disabled={addingAll}
+                        className="rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs font-semibold text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
+                      >
+                        Not now
+                      </button>
+                    </div>
+                  </div>
                 )}
                 {t.suggestions && t.suggestions.length > 0 && (
                   <ul className="mt-2 space-y-2">

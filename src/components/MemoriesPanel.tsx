@@ -286,7 +286,7 @@ export default function MemoriesPanel({ tripId, onClose }: { tripId: string; onC
       <div className="flex items-center justify-between border-b border-gray-100 px-4 py-3 dark:border-gray-800">
         <div className="flex items-center gap-2">
           <Camera size={16} className="text-blue-600 dark:text-blue-400" />
-          <h2 className="text-sm font-bold text-gray-900 dark:text-gray-100">Memories</h2>
+          <h2 className="text-sm font-bold text-gray-900 dark:text-gray-100">Photos</h2>
           {photos && <span className="text-xs text-gray-400 dark:text-gray-500">{all.length}/{MAX_PHOTOS_PER_TRIP} photos</span>}
         </div>
         <div className="flex items-center gap-1">
@@ -300,7 +300,7 @@ export default function MemoriesPanel({ tripId, onClose }: { tripId: string; onC
               <Link2 size={13} /> Share album
             </button>
           )}
-        <button onClick={onClose} aria-label="Close memories" className="rounded-lg p-1 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200">
+        <button onClick={onClose} aria-label="Close photos" className="rounded-lg p-1 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200">
           <X size={18} />
         </button>
         </div>

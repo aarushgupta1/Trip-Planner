@@ -26,6 +26,8 @@ export interface GuideSuggestion {
 export const MAX_GUIDE_MESSAGES = 20;
 export const MAX_GUIDE_MESSAGE_CHARS = 2000;
 export const MAX_SUGGESTIONS = 6;
+// Up to this many events Aero adds straight away; more than this needs a tap to confirm.
+export const AUTO_ADD_MAX = 2;
 
 // Everything the model needs to know about the trip, as compact text. Event
 // and note text is typed in by people, so it's fenced off as data and the
@@ -102,6 +104,7 @@ export function buildGuideSystemPrompt(context: string, opts: { lookupEnabled?: 
     '- Do not invent places. Only suggest real, well-known places you are confident exist in that city.',
     '- When you recommend specific places to visit, ALSO call the suggest_events tool with them (at most 6) so the user can add them with one tap, and still write a short reply explaining your picks. Pick dates within the trip and times that fit the day, leaving travel time and not overlapping existing events.',
     '- If the user is only chatting or asking a question, answer without calling the tool.',
+    '- When the user clearly asks you to add, schedule, put or book something on the calendar ("add dinner at Figlmüller Tuesday at 7"), call the add_to_calendar tool with exactly what they asked for instead of suggest_events. Use the trip data to fill gaps sensibly (the right city, a fitting category, a typical duration) but never invent a day or time they did not give and you cannot infer; if the day, time or place is genuinely unclear, ask one short question instead. The tool result tells you what happened; confirm briefly in one sentence ("Added X on Tuesday at 7pm"), mention any time conflict it reports, and do not repeat the details. If it says the events need confirmation, tell the user to review them and tap Add all. You cannot edit or delete events.',
     '- Temperatures are in °F.',
     ...(opts.tripType === 'ski'
       ? ['- This is a ski trip: favour slopes, lessons, gear rental, lodges and après-ski, and keep in mind snow conditions and lift hours.']
@@ -166,6 +169,18 @@ export const SUGGEST_EVENTS_TOOL = {
     required: ['events'],
   },
 } as const;
+
+export function addToCalendarToolFor(type: TripType) {
+  const tool = JSON.parse(JSON.stringify(SUGGEST_EVENTS_TOOL)) as Record<string, unknown> & typeof SUGGEST_EVENTS_TOOL;
+  (tool.input_schema.properties.events.items.properties.category as { enum: readonly string[] }).enum = categoriesForTripType(type);
+  return {
+    ...tool,
+    name: 'add_to_calendar',
+    description:
+      'Add events to the trip calendar right now. Only call this when the user explicitly asked you to add, schedule or book something. Not for recommendations (use suggest_events for those).',
+  };
+}
+export const ADD_TO_CALENDAR_NAME = 'add_to_calendar';
 
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 

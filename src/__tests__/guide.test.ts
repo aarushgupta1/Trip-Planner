@@ -133,3 +133,18 @@ describe('stripMarkdown', () => {
     expect(stripMarkdown('2 * 3 = 6')).toBe('2 * 3 = 6');
   });
 });
+
+import { addToCalendarToolFor, ADD_TO_CALENDAR_NAME, AUTO_ADD_MAX, SUGGEST_EVENTS_TOOL } from '@/lib/guide';
+describe('add_to_calendar tool', () => {
+  it('is a separate tool with the same event shape, using the trip type\'s categories', () => {
+    const tool = addToCalendarToolFor('camping');
+    expect(tool.name).toBe(ADD_TO_CALENDAR_NAME);
+    expect(tool.name).not.toBe(SUGGEST_EVENTS_TOOL.name);
+    const cats = (tool.input_schema.properties.events.items.properties.category as { enum: string[] }).enum;
+    expect(cats).toContain('campsite');
+    expect(cats).not.toContain('slopes');
+  });
+  it('adds a couple of events directly and asks before more', () => {
+    expect(AUTO_ADD_MAX).toBe(2);
+  });
+});
