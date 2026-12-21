@@ -54,7 +54,7 @@ function buildReplay(t: GlobeTrip, now: number): Replay | null {
     acc += l.w;
     stops.push({ name: pts[i + 1].name, pos: l.b, u: acc / total });
   });
-  return { id: t.id, startedAt: now, duration: Math.min(16000, Math.max(5000, legs.length * 2800)), samples, stops };
+  return { id: t.id, startedAt: now, duration: Math.min(34000, Math.max(10000, legs.length * 5500)), samples, stops };
 }
 
 function at(rp: Replay, p: number): { pos: [number, number]; ahead: [number, number]; upTo: [number, number][] } {
@@ -65,6 +65,15 @@ function at(rp: Replay, p: number): { pos: [number, number]; ahead: [number, num
   const f = b.u === a.u ? 1 : Math.min(1, Math.max(0, (p - a.u) / (b.u - a.u)));
   const pos: [number, number] = geoInterpolate(a.pos, b.pos)(f);
   return { pos, ahead: b.pos, upTo: [...s.slice(0, i).map((x) => x.pos), pos] };
+}
+
+// Compass heading (degrees clockwise from north) from one point toward another.
+function bearingDeg(a: [number, number], b: [number, number]): number {
+  const R = Math.PI / 180;
+  const p1 = a[1] * R; const p2 = b[1] * R; const dl = (b[0] - a[0]) * R;
+  const y = Math.sin(dl) * Math.cos(p2);
+  const x = Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl);
+  return (Math.atan2(y, x) / R + 360) % 360;
 }
 
 // A drag-to-spin globe of every trip, drawn on a canvas with no 3D library.
@@ -95,7 +104,7 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
     view.current.target = null;
     view.current.spinning = false;
     view.current.beforeReplay = view.current.scale;
-    view.current.scaleTarget = Math.max(view.current.scale, 1.5);
+    view.current.scaleTarget = null; // the flight camera sets its own zoom
     setReplaying(t.id);
     setHoverBoth(t.id);
   };
@@ -125,6 +134,14 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
     if (reduce) view.current.spinning = false;
     let raf = 0;
     let visible = true;
+    // Flight camera: looks down from behind the plane with its heading at the
+    // top of the screen. `camMix` fades it in and out (0 = normal globe view).
+    let heading = 0;
+    let bank = 0;
+    let headingInit = false;
+    let camMix = 0;
+    let wasReplaying = false;
+    let lastRot: [number, number] = [view.current.rot[0], view.current.rot[1]];
 
     const resize = () => {
       const w = box.clientWidth;
@@ -145,49 +162,88 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
       raf = requestAnimationFrame(draw);
       if (!visible) return;
       const v = view.current;
-      // ease the zoom toward its target (in for a replay, back out after)
+      // ease the zoom toward its target (back out after a replay)
       if (v.scaleTarget != null) {
-        v.scale += (v.scaleTarget - v.scale) * 0.07;
+        v.scale += (v.scaleTarget - v.scale) * 0.05;
         if (Math.abs(v.scaleTarget - v.scale) < 0.005) { v.scale = v.scaleTarget; v.scaleTarget = null; }
       }
       const rp = replay.current;
       let flight: ReturnType<typeof at> | null = null;
       let progress = 0;
+      let planeRot: [number, number] | null = null;
+      if (!rp && wasReplaying) { v.rot = [lastRot[0], lastRot[1]]; wasReplaying = false; }
       if (rp) {
-        if (rp.startedAt < 0) rp.startedAt = performance.now(); // clock starts on the first frame
+        wasReplaying = true;
+        if (rp.startedAt < 0) { rp.startedAt = performance.now(); headingInit = false; } // clock starts on the first frame
         const elapsed = performance.now() - rp.startedAt;
         progress = reduce ? 1 : Math.min(1, elapsed / rp.duration);
         flight = at(rp, progress);
-        // The camera glides to keep the plane in the middle.
-        const tgt: [number, number] = [-flight.pos[0], Math.max(-70, Math.min(70, -flight.pos[1]))];
-        let dx = tgt[0] - v.rot[0];
-        dx = ((dx + 540) % 360) - 180;
-        v.rot = [v.rot[0] + dx * 0.1, v.rot[1] + (tgt[1] - v.rot[1]) * 0.1];
+        // Heading: where the route goes next, smoothed so turns feel like banking.
+        const ahead = at(rp, Math.min(1, progress + 0.004)).pos;
+        const want = geoDistance(flight.pos, ahead) > 1e-5 ? bearingDeg(flight.pos, ahead) : heading;
+        if (!headingInit) { heading = want; headingInit = true; }
+        const dh = ((want - heading + 540) % 360) - 180;
+        heading = (heading + dh * 0.05 + 360) % 360;
+        bank = bank * 0.93 + Math.max(-28, Math.min(28, dh * 1.4)) * 0.07;
+        planeRot = [-flight.pos[0], -flight.pos[1]];
+        // Zoom: low and close at the cities, climbing between them.
+        let alt = 0;
+        for (let i = 0; i < rp.stops.length - 1; i++) {
+          const s0 = rp.stops[i].u; const s1 = rp.stops[i + 1].u;
+          if (progress >= s0 && progress <= s1 && s1 > s0) { alt = Math.sin(Math.PI * ((progress - s0) / (s1 - s0))); break; }
+        }
+        const zoom = 2.1 - 0.8 * alt;
+        v.scale += (zoom - v.scale) * 0.04;
         if (progress >= 1) {
-          rp.holdUntil ??= performance.now() + 1800;
+          rp.holdUntil ??= performance.now() + 2400;
           if (performance.now() > rp.holdUntil) { replay.current = null; setReplaying(null); v.spinning = !reduce; v.scaleTarget = v.beforeReplay; }
         }
       } else if (v.target) {
-        v.rot = [v.rot[0] + (v.target[0] - v.rot[0]) * 0.08, v.rot[1] + (v.target[1] - v.rot[1]) * 0.08];
+        v.rot = [v.rot[0] + (v.target[0] - v.rot[0]) * 0.05, v.rot[1] + (v.target[1] - v.rot[1]) * 0.05];
         if (Math.abs(v.target[0] - v.rot[0]) < 0.05 && Math.abs(v.target[1] - v.rot[1]) < 0.05) v.target = null;
       } else if (v.spinning && !v.dragging) {
-        v.rot = [v.rot[0] + 0.12, v.rot[1]];
+        v.rot = [v.rot[0] + 0.05, v.rot[1]];
       }
+      camMix += ((rp ? 1 : 0) - camMix) * 0.05;
+      if (camMix < 0.002) camMix = 0;
+      const mix = camMix * camMix * (3 - 2 * camMix);
+      let rot: [number, number] = v.rot;
+      if (planeRot) {
+        const dx = ((planeRot[0] - v.rot[0] + 540) % 360) - 180;
+        rot = [v.rot[0] + dx * mix, v.rot[1] + (planeRot[1] - v.rot[1]) * mix];
+      }
+      lastRot = rot;
       const w = sizeRef.current;
       const r = (w / 2) * 0.92 * v.scale;
-      const proj = geoOrthographic().translate([w / 2, w / 2]).scale(r).rotate([v.rot[0], v.rot[1]]).clipAngle(90);
+      const cx = w / 2;
+      const cy = w / 2 + (w * 0.68 - w / 2) * mix; // the plane sits low, so you see ahead of it
+      const proj = geoOrthographic().translate([cx, cy]).scale(r).rotate([rot[0], rot[1], heading * mix]).clipAngle(90);
       projRef.current = proj;
       const path = geoPath(proj, ctx);
       ctx.clearRect(0, 0, w, w);
 
+      // sky behind the globe while flying
+      if (mix > 0.01) {
+        ctx.save();
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(0, 0, w, w, 14); else ctx.rect(0, 0, w, w);
+        ctx.clip();
+        const sky = ctx.createLinearGradient(0, 0, 0, w);
+        sky.addColorStop(0, '#6f9fe6');
+        sky.addColorStop(0.55, '#c4daf6');
+        sky.addColorStop(1, '#eef5fe');
+        ctx.globalAlpha = mix; ctx.fillStyle = sky; ctx.fillRect(0, 0, w, w);
+        ctx.restore();
+      }
+
       // soft atmosphere glow just outside the globe
-      const halo = ctx.createRadialGradient(w / 2, w / 2, r * 0.98, w / 2, w / 2, r * 1.09);
+      const halo = ctx.createRadialGradient(cx, cy, r * 0.98, cx, cy, r * 1.09);
       halo.addColorStop(0, 'rgba(90,140,230,0.14)');
       halo.addColorStop(1, 'rgba(90,140,230,0)');
-      ctx.beginPath(); ctx.arc(w / 2, w / 2, r * 1.09, 0, Math.PI * 2); ctx.fillStyle = halo; ctx.fill();
+      ctx.beginPath(); ctx.arc(cx, cy, r * 1.09, 0, Math.PI * 2); ctx.fillStyle = halo; ctx.fill();
 
       // ocean, lit from the upper left
-      const g = ctx.createRadialGradient(w / 2 - r * 0.35, w / 2 - r * 0.4, r * 0.05, w / 2, w / 2, r);
+      const g = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.4, r * 0.05, cx, cy, r);
       g.addColorStop(0, '#f2f8ff');
       g.addColorStop(1, '#cfe0f4');
       ctx.beginPath(); path({ type: 'Sphere' }); ctx.fillStyle = g; ctx.fill();
@@ -196,12 +252,12 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
 
       // shading over ocean and land: darker toward the edge, a soft highlight
       // up-left, so the sphere reads as round
-      const shade = ctx.createRadialGradient(w / 2 - r * 0.3, w / 2 - r * 0.35, r * 0.2, w / 2, w / 2, r);
+      const shade = ctx.createRadialGradient(cx - r * 0.3, cy - r * 0.35, r * 0.2, cx, cy, r);
       shade.addColorStop(0, 'rgba(20,50,110,0)');
       shade.addColorStop(0.6, 'rgba(20,50,110,0.03)');
       shade.addColorStop(1, 'rgba(20,50,110,0.16)');
       ctx.beginPath(); path({ type: 'Sphere' }); ctx.fillStyle = shade; ctx.fill();
-      const shine = ctx.createRadialGradient(w / 2 - r * 0.4, w / 2 - r * 0.45, 0, w / 2 - r * 0.4, w / 2 - r * 0.45, r * 0.55);
+      const shine = ctx.createRadialGradient(cx - r * 0.4, cy - r * 0.45, 0, cx - r * 0.4, cy - r * 0.45, r * 0.55);
       shine.addColorStop(0, 'rgba(255,255,255,0.18)');
       shine.addColorStop(1, 'rgba(255,255,255,0)');
       ctx.beginPath(); path({ type: 'Sphere' }); ctx.fillStyle = shine; ctx.fill();
@@ -228,7 +284,7 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
         const reached = (p: GlobePoint) => replayingThis && rp!.stops.some((s) => s.name === p.name && s.pos[0] === p.lng && s.pos[1] === p.lat && s.u <= progress);
         for (const p of dedupe(t.points)) {
           const xy = proj(lonLat(p));
-          if (!xy || geoDistance(lonLat(p), [-v.rot[0], -v.rot[1]]) > Math.PI / 2) continue;
+          if (!xy || geoDistance(lonLat(p), [-rot[0], -rot[1]]) > Math.PI / 2) continue;
           ctx.beginPath(); ctx.arc(xy[0], xy[1], on ? 4.5 : 3.2, 0, Math.PI * 2);
           ctx.fillStyle = '#fff'; ctx.fill();
           ctx.lineWidth = 2; ctx.strokeStyle = t.color; ctx.stroke();
@@ -240,17 +296,31 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
         }
         ctx.globalAlpha = 1;
       }
-      // the plane
-      if (rp && flight && geoDistance(flight.pos, [-v.rot[0], -v.rot[1]]) < Math.PI / 2) {
+      // the plane, seen from behind and above (nose to the top of the screen)
+      if (rp && flight && geoDistance(flight.pos, [-rot[0], -rot[1]]) < Math.PI / 2) {
         const a = proj(flight.pos); const b = proj(flight.ahead);
         if (a && b) {
-          const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
-          ctx.save(); ctx.translate(a[0], a[1]); ctx.rotate(ang);
-          ctx.fillStyle = '#fff'; ctx.strokeStyle = '#dc2626'; ctx.lineWidth = 1.5;
+          const ang = Math.hypot(b[0] - a[0], b[1] - a[1]) > 0.01 ? Math.atan2(b[1] - a[1], b[0] - a[0]) : -Math.PI / 2;
+          const k = 1 + 1.0 * mix;
+          ctx.save(); ctx.translate(a[0], a[1]); ctx.rotate(ang); ctx.scale(k, k * Math.cos((bank * Math.PI) / 180));
+          ctx.shadowColor = 'rgba(20,40,90,0.35)'; ctx.shadowBlur = 10 * mix; ctx.shadowOffsetX = 0; ctx.shadowOffsetY = 12 * mix;
+          ctx.fillStyle = '#fff'; ctx.strokeStyle = '#dc2626'; ctx.lineWidth = 1.5 / k;
           ctx.beginPath();
           ctx.moveTo(11, 0); ctx.lineTo(-3, -3); ctx.lineTo(-4, -10); ctx.lineTo(-7, -10); ctx.lineTo(-6, -2.5); ctx.lineTo(-10, -1.8); ctx.lineTo(-11, -4); ctx.lineTo(-13, -4); ctx.lineTo(-13, 4); ctx.lineTo(-11, 4); ctx.lineTo(-10, 1.8); ctx.lineTo(-6, 2.5); ctx.lineTo(-7, 10); ctx.lineTo(-4, 10); ctx.lineTo(-3, 3);
           ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
         }
+      }
+      // where we're heading
+      if (rp && mix > 0.6) {
+        const next = rp.stops.find((st) => st.u > progress + 1e-6);
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, (mix - 0.6) / 0.4);
+        ctx.font = '600 13px Inter, system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.shadowColor = 'rgba(15,30,70,0.5)'; ctx.shadowBlur = 6;
+        ctx.fillStyle = '#fff';
+        ctx.fillText(next ? `Heading to ${next.name}` : `Arrived in ${rp.stops[rp.stops.length - 1].name}`, w / 2, 26);
+        ctx.restore();
       }
       // edge shading
       ctx.beginPath(); path({ type: 'Sphere' }); ctx.strokeStyle = 'rgba(37,87,214,0.25)'; ctx.lineWidth = 1; ctx.stroke();
@@ -403,9 +473,9 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
         <ul className="space-y-1">
           {trips.map((t) => (
             <li key={t.id}>
-              <div className="flex items-center gap-1">
-              <button
-                type="button"
+              {/* One highlighted row holds both the trip and its replay button, so moving
+                  between them never counts as leaving the row (and the globe doesn't spin off). */}
+              <div
                 onMouseEnter={(e) => {
                   // Passing over the list while (or just after) spinning the globe by hand
                   // must not yank it away from where the cursor put it.
@@ -413,10 +483,14 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
                   setHoverBoth(t.id); focus(t);
                 }}
                 onMouseLeave={() => { if (replay.current) return; setHoverBoth(null); view.current.spinning = !reduceMotion.current; }}
+                className={['flex items-center gap-1 rounded-lg pr-1.5 transition-colors', hover === t.id ? 'bg-gray-100 dark:bg-gray-800' : 'hover:bg-gray-50 dark:hover:bg-gray-800/60'].join(' ')}
+              >
+              <button
+                type="button"
                 onFocus={() => { setHoverBoth(t.id); focus(t); }}
                 onBlur={() => setHoverBoth(null)}
                 onClick={() => router.push(`/trips/${t.id}`)}
-                className={['flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors', hover === t.id ? 'bg-gray-100 dark:bg-gray-800' : 'hover:bg-gray-50 dark:hover:bg-gray-800/60'].join(' ')}
+                className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left"
               >
                 <span className="h-2.5 w-6 shrink-0 rounded-full" style={{ background: t.color, opacity: t.past ? 0.5 : 1 }} />
                 <span className="min-w-0">

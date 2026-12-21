@@ -810,7 +810,7 @@ revoke all on function public.claim_legacy_trip(text) from public, anon, authent
 -- Memory map: a shared photo album per trip. Photos are shrunk in the browser
 -- before upload (originals never leave the phone) and the stored copy has no
 -- EXIF, so the exact GPS position is only kept here as a pin. Everyone on the
--- trip can see a photo; only whoever added it can remove it. 100 per trip.
+-- trip can see a photo; only whoever added it can remove it. 250 per trip.
 create table if not exists trip_photos (
   id         uuid primary key default gen_random_uuid(),
   trip_id    uuid not null references trips(id) on delete cascade,
@@ -837,8 +837,8 @@ create policy "own_photos_delete" on trip_photos for delete to authenticated usi
 create or replace function public.limit_trip_photos()
 returns trigger language plpgsql as $$
 begin
-  if (select count(*) from trip_photos where trip_id = new.trip_id) >= 100 then
-    raise exception 'This trip''s album is full (100 photos).';
+  if (select count(*) from trip_photos where trip_id = new.trip_id) >= 250 then
+    raise exception 'This trip''s album is full (250 photos).';
   end if;
   return new;
 end;
@@ -911,3 +911,33 @@ drop policy if exists "own_photos_update" on trip_photos;
 create policy "own_photos_update" on trip_photos for update to authenticated
   using (created_by = auth.uid())
   with check (created_by = auth.uid() and public.is_trip_member(trip_id));
+
+-- Table permissions for the API roles. Older Supabase projects gave these out
+-- automatically; newer ones don't, which shows up as "permission denied for
+-- table …". Every table above has Row Level Security turned on, so these grants
+-- only let signed-in people *attempt* a query — the policies still decide which
+-- rows they can see or change. (Signed-out visitors get no table access.)
+grant usage on schema public to anon, authenticated, service_role;
+grant select, insert, update, delete on all tables in schema public to authenticated;
+grant all on all tables in schema public to service_role;
+grant usage, select on all sequences in schema public to authenticated, service_role;
+alter default privileges in schema public grant select, insert, update, delete on tables to authenticated;
+alter default privileges in schema public grant all on tables to service_role;
+alter default privileges in schema public grant usage, select on sequences to authenticated, service_role;
+
+-- When each person last looked at a trip's photos, so the Memories button can
+-- show how many new ones other people have added since.
+create table if not exists trip_photo_seen (
+  trip_id uuid not null references trips(id) on delete cascade,
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  seen_at timestamptz not null default now(),
+  primary key (trip_id, user_id)
+);
+alter table trip_photo_seen enable row level security;
+drop policy if exists "own_photo_seen" on trip_photo_seen;
+create policy "own_photo_seen" on trip_photo_seen for all to authenticated
+  using (user_id = auth.uid() and public.is_trip_member(trip_id))
+  with check (user_id = auth.uid() and public.is_trip_member(trip_id));
+-- Needed because the grants block above ran before this table existed.
+grant select, insert, update, delete on trip_photo_seen to authenticated;
+grant all on trip_photo_seen to service_role;

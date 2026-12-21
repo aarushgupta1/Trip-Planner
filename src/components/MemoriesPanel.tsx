@@ -286,7 +286,7 @@ export default function MemoriesPanel({ tripId, onClose }: { tripId: string; onC
       <div className="flex items-center justify-between border-b border-gray-100 px-4 py-3 dark:border-gray-800">
         <div className="flex items-center gap-2">
           <Camera size={16} className="text-blue-600 dark:text-blue-400" />
-          <h2 className="text-sm font-bold text-gray-900 dark:text-gray-100">Memories</h2>
+          <h2 className="text-sm font-bold text-gray-900 dark:text-gray-100">Photos</h2>
           {photos && <span className="text-xs text-gray-400 dark:text-gray-500">{all.length}/{MAX_PHOTOS_PER_TRIP} photos</span>}
         </div>
         <div className="flex items-center gap-1">
@@ -300,7 +300,7 @@ export default function MemoriesPanel({ tripId, onClose }: { tripId: string; onC
               <Link2 size={13} /> Share album
             </button>
           )}
-        <button onClick={onClose} aria-label="Close memories" className="rounded-lg p-1 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200">
+        <button onClick={onClose} aria-label="Close photos" className="rounded-lg p-1 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200">
           <X size={18} />
         </button>
         </div>
@@ -365,9 +365,11 @@ export default function MemoriesPanel({ tripId, onClose }: { tripId: string; onC
             <ImagePlus size={14} /> Add photos
           </button>
           <input ref={fileInput} type="file" accept="image/*" multiple className="hidden" onChange={(e) => { void add(e.target.files); e.target.value = ''; }} />
-          <p className="min-w-0 text-[11px] text-gray-400 dark:text-gray-500">
-            {busy ?? (isOnline ? 'Photos with a location appear on the map.' : "You're offline — photos upload when you're back online.")}
-          </p>
+          {(busy || !isOnline) && (
+            <p className="min-w-0 text-[11px] text-gray-400 dark:text-gray-500">
+              {busy ?? "You're offline — photos upload when you're back online."}
+            </p>
+          )}
         </div>
         {(guesses.length > 0 || needChoice > 0) && (
           <div className="mx-4 mb-3 flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs dark:border-amber-800 dark:bg-amber-950/40">
@@ -390,7 +392,7 @@ export default function MemoriesPanel({ tripId, onClose }: { tripId: string; onC
           {photos === null ? (
             <p className="py-4 text-sm text-gray-400">Loading…</p>
           ) : all.length === 0 ? (
-            <p className="py-4 text-xs text-gray-400 dark:text-gray-500">No photos yet. Add some and they&apos;ll show up here and on the map for everyone on the trip.</p>
+            <p className="py-4 text-xs text-gray-400 dark:text-gray-500">No photos yet.</p>
           ) : (
             groups.map((g) => (
               <section key={g.day ?? 'none'} className="mb-4">

@@ -16,14 +16,37 @@ export function datesInRange(start: string, end: string): string[] {
   return dates;
 }
 
-// The trip days a hotel should show up on (day-header badge, distance-from-
-// hotel on events). Prefers the explicit assigned_dates list — which can be
-// any subset of days, not necessarily contiguous — and falls back to the
-// inclusive check_in–check_out range for hotels saved before assigned_dates
-// existed, so nothing already saved stops showing up.
+// The days a lodging applies to: every day from check-in to check-out,
+// inclusive. When a lodging has no check-in/check-out pair (an old one with
+// only a saved day list, or a half-filled one), its saved days are used.
 export function getHotelDates(hotel: Hotel): string[] {
+  if (hotel.check_in && hotel.check_out) return datesInRange(hotel.check_in, hotel.check_out);
   if (hotel.assigned_dates.length > 0) return hotel.assigned_dates;
   return datesInRange(hotel.check_in ?? '', hotel.check_out ?? '');
+}
+
+// Where you sleep on a given day. Normally one lodging. On a changeover day
+// (checking out of one place and into the next) there are two: the one you
+// were already staying at is where the day starts, the one you check into is
+// where it ends. Ordered by check-in, so the first is the start and the last
+// is the end; with only one, it counts as both.
+export type LodgingRole = 'start' | 'end' | 'stay';
+export function lodgingsForDay(hotels: Hotel[], date: string): { hotel: Hotel; role: LodgingRole }[] {
+  const today = hotels
+    .filter((h) => getHotelDates(h).includes(date))
+    .sort((a, b) => (a.check_in ?? '').localeCompare(b.check_in ?? '') || (a.check_out ?? '').localeCompare(b.check_out ?? '') || a.name.localeCompare(b.name));
+  if (today.length <= 1) return today.map((hotel) => ({ hotel, role: 'stay' as const }));
+  return today.map((hotel, i) => ({ hotel, role: i === 0 ? ('start' as const) : i === today.length - 1 ? ('end' as const) : ('stay' as const) }));
+}
+
+// The lodging shown at the very start and very end of a day's calendar. A
+// lodging appears at both ends of every day it applies to. On a changeover
+// day the first lodging starts the day and the last one ends it.
+export function dayLodgingEnds(hotels: Hotel[], date: string): { start: Hotel | null; end: Hotel | null } {
+  const list = lodgingsForDay(hotels, date);
+  if (list.length === 0) return { start: null, end: null };
+  if (list.length === 1) return { start: list[0].hotel, end: list[0].hotel };
+  return { start: list[0].hotel, end: list[list.length - 1].hotel };
 }
 
 export const CATEGORY_COLORS: Record<Category, { bg: string; text: string; border: string; dot: string }> = {
@@ -172,7 +195,7 @@ export const SELECTABLE_CATEGORIES: Category[] = [
 
 export type TripType = 'sightseeing' | 'ski' | 'beach' | 'camping';
 export const TRIP_TYPES: TripType[] = ['sightseeing', 'ski', 'beach', 'camping'];
-export const TRIP_TYPE_LABELS: Record<TripType, string> = { sightseeing: 'Sightseeing', ski: 'Ski', beach: 'Beach', camping: 'Camping' };
+export const TRIP_TYPE_LABELS: Record<TripType, string> = { sightseeing: 'Sightseeing', ski: 'Snow', beach: 'Beach', camping: 'Camping' };
 export function normalizeTripType(v: unknown): TripType {
   return TRIP_TYPES.includes(v as TripType) ? (v as TripType) : 'sightseeing';
 }

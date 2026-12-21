@@ -1,4 +1,4 @@
-export const MAX_PHOTOS_PER_TRIP = 100;
+export const MAX_PHOTOS_PER_TRIP = 250;
 export const MAX_SOURCE_BYTES = 40 * 1024 * 1024; // refuse absurdly large originals before decoding
 export const FULL_MAX_EDGE = 1600;
 export const THUMB_MAX_EDGE = 320;

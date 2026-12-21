@@ -1,7 +1,9 @@
 'use server';
 
 import { createSupabaseServer } from '@/lib/supabase/server';
-import { getAttractions, getDayNotes, getHotels } from '@/app/actions';
+import { createAttractionObject, getAttractions, getDayNotes, getHotels } from '@/app/actions';
+import { Attraction } from '@/lib/types';
+import { findTimeConflict } from '@/lib/timeUtils';
 import { getTrip } from '@/app/trips/actions';
 import { generateTripDates } from '@/lib/trip';
 import { getWeatherForDates } from '@/lib/weather';
@@ -13,6 +15,10 @@ import {
   LOOKUP_PLACE_TOOL,
   SUGGEST_EVENTS_TOOL,
   suggestEventsToolFor,
+  addToCalendarToolFor,
+  ADD_TO_CALENDAR_NAME,
+  AUTO_ADD_MAX,
+  wantsToAdd,
   buildGuideContext,
   buildGuideSystemPrompt,
   parseSuggestions,
@@ -31,7 +37,46 @@ const DEFAULT_MAX_LOOKUPS = 3;
 const MAX_TOOL_ROUNDS = 4;
 
 // `checked` lists places whose facts were looked up live for this answer.
-export type GuideResult = { reply: string; suggestions: GuideSuggestion[]; checked: string[] } | { error: string };
+// `added` are events Aero saved straight to the calendar; `confirm` are events
+// it wants the user to approve first (too many to add without asking).
+export type GuideResult =
+  | { reply: string; suggestions: GuideSuggestion[]; checked: string[]; added: Attraction[]; confirm: GuideSuggestion[] }
+  | { error: string };
+
+function createFromSuggestion(tripId: string, s: GuideSuggestion): Promise<Attraction> {
+  return createAttractionObject(
+    {
+      trip_id: tripId,
+      name: s.name,
+      description: s.description || null,
+      category: s.category,
+      scheduled_date: s.date,
+      start_time: s.start_time || null,
+      end_time: s.end_time || null,
+      notes: null,
+      location: s.location || null,
+      opening_hours: s.opening_hours || null,
+      open_days: s.open_days || null,
+    },
+    null
+  );
+}
+
+// The "Add all" button on a confirmation. The events come back from the browser,
+// so they're checked again here: only real trip days and valid categories.
+export async function addGuideEvents(tripId: string, raw: GuideSuggestion[]): Promise<{ added: Attraction[] } | { error: string }> {
+  const trip = await getTrip(tripId);
+  if (!trip) return { error: "You don't have access to this trip." };
+  const events = parseSuggestions({ events: raw }, generateTripDates(trip), categoriesForTripType(trip.trip_type));
+  if (events.length === 0) return { error: 'Nothing valid to add.' };
+  const added: Attraction[] = [];
+  try {
+    for (const e of events) added.push(await createFromSuggestion(tripId, e));
+  } catch {
+    return { error: added.length ? `Added ${added.length}, then something went wrong.` : "Couldn't add those. Try again." };
+  }
+  return { added };
+}
 
 export async function isGuideEnabled(): Promise<boolean> {
   return !!process.env.ANTHROPIC_API_KEY;
@@ -87,7 +132,7 @@ export async function askGuide(tripId: string, rawMessages: GuideMessage[]): Pro
 
   const call = async (history: ApiMessage[], opts: { withTools: boolean }): Promise<Outcome> => {
     const tools: unknown[] = [];
-    if (opts.withTools) tools.push(suggestEventsToolFor(trip.trip_type));
+    if (opts.withTools) tools.push(suggestEventsToolFor(trip.trip_type), addToCalendarToolFor(trip.trip_type));
     if (opts.withTools && lookupEnabled) tools.push(LOOKUP_PLACE_TOOL);
     let res: Response;
     try {
@@ -132,29 +177,71 @@ export async function askGuide(tripId: string, rawMessages: GuideMessage[]): Pro
   // The conversation, extended each time Aero asks to look something up: its
   // request goes in, the live result comes back, and it continues.
   const history: ApiMessage[] = [...messages];
+  const lastUserText = messages[messages.length - 1]?.content ?? '';
+  const addRequested = wantsToAdd(lastUserText);
   const suggestions: GuideSuggestion[] = [];
   const checked: string[] = [];
+  const added: Attraction[] = [];
+  const confirm: GuideSuggestion[] = [];
   let lookups = 0;
   let reply = '';
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
     const out = await call(history, { withTools: true });
     if (!out.ok) return { error: out.error };
-    suggestions.push(...suggestionsOf(out.blocks));
     const text = textOf(out.blocks);
     if (text) reply = text;
 
     const lookupCalls = out.blocks.filter((b) => b.type === 'tool_use' && b.name === LOOKUP_PLACE_TOOL.name);
-    if (out.stopReason !== 'tool_use' || lookupCalls.length === 0 || !placesKey) break;
+    let addCalls = out.blocks.filter((b) => b.type === 'tool_use' && b.name === ADD_TO_CALENDAR_NAME);
+    // The model sometimes offers cards ("suggest_events") when it was plainly
+    // asked to add something. For a request to add, treat those as additions.
+    const offered = out.blocks.filter((b) => b.type === 'tool_use' && b.name === SUGGEST_EVENTS_TOOL.name);
+    const convert = addRequested && addCalls.length === 0 && offered.length > 0;
+    if (convert) addCalls = offered;
+    else suggestions.push(...suggestionsOf(out.blocks));
+    if (out.stopReason !== 'tool_use' || (addCalls.length === 0 && (lookupCalls.length === 0 || !placesKey))) break;
+
+    // Calendar additions: a couple go straight in, a bigger batch waits for the user's OK.
+    const addResults = new Map<string, string>();
+    if (addCalls.length > 0) {
+      const batches = addCalls.map((b) => ({ id: b.id!, events: parseSuggestions(b.input, dates, categoriesForTripType(trip.trip_type)) }));
+      const total = batches.reduce((n, x) => n + x.events.length, 0);
+      for (const batch of batches) {
+        if (batch.events.length === 0) {
+          addResults.set(batch.id, 'Nothing was added: no valid event (check the date is a day of the trip). Ask the user for what is missing.');
+        } else if (total > AUTO_ADD_MAX) {
+          confirm.push(...batch.events);
+          addResults.set(batch.id, `Not added yet: that is ${total} events, so the user has to confirm them with an "Add all" button under your reply. Say so briefly.`);
+        } else {
+          const notes: string[] = [];
+          for (const e of batch.events) {
+            try {
+              const conflict = e.start_time ? findTimeConflict([...attractions, ...added], e.date, e.start_time, e.end_time || null) : null;
+              const row = await createFromSuggestion(tripId, e);
+              added.push(row);
+              notes.push(`Added "${e.name}" on ${e.date}${e.start_time ? ` at ${e.start_time}` : ''}.${conflict ? ` It overlaps "${conflict.name}"; tell the user.` : ''}`);
+            } catch (err) {
+              console.error('Aero could not add an event', err);
+              notes.push(`Could not add "${e.name}" because of an error (${err instanceof Error ? err.message.slice(0, 120) : 'unknown'}). Tell the user.`);
+            }
+          }
+          addResults.set(batch.id, notes.join(' '));
+        }
+      }
+    }
 
     const results = await Promise.all(
       out.blocks
         .filter((b) => b.type === 'tool_use')
         .map(async (b) => {
+          if (addResults.has(b.id!)) {
+            return { type: 'tool_result', tool_use_id: b.id, content: addResults.get(b.id!)! };
+          }
           if (b.name !== LOOKUP_PLACE_TOOL.name) {
             return { type: 'tool_result', tool_use_id: b.id, content: 'Shown to the user.' };
           }
-          if (lookups >= maxLookups) {
+          if (!placesKey || lookups >= maxLookups) {
             return { type: 'tool_result', tool_use_id: b.id, content: 'Lookup limit reached for this answer. Use what you already have.' };
           }
           lookups++;
@@ -175,7 +262,7 @@ export async function askGuide(tripId: string, rawMessages: GuideMessage[]): Pro
   // The model sometimes answers with only a tool call (or one that held no
   // usable events) and no text. Ask again without tools so a plain answer
   // always comes back, e.g. for "is my plan too packed?".
-  if (!reply) {
+  if (!reply && added.length === 0 && confirm.length === 0) {
     console.warn('Aero gave no text; retrying without tools');
     const second = await call([...messages], { withTools: false });
     if (!second.ok) return { error: second.error };
@@ -183,6 +270,13 @@ export async function askGuide(tripId: string, rawMessages: GuideMessage[]): Pro
     if (!reply) console.error('Aero returned no text on retry', second.stopReason, second.blocks.map((b) => b.type));
   }
 
-  if (!reply && suggestions.length === 0) return { error: 'Aero had nothing to add — try rephrasing.' };
-  return { reply: stripMarkdown(reply) || 'Here are some ideas:', suggestions: suggestions.slice(0, 6), checked: [...new Set(checked)] };
+  if (!reply && suggestions.length === 0 && added.length === 0 && confirm.length === 0) return { error: 'Aero had nothing to add — try rephrasing.' };
+  const fallback = added.length ? `Added ${added.map((a) => a.name).join(', ')}.` : confirm.length ? 'Please review these events.' : 'Here are some ideas:';
+  return {
+    reply: stripMarkdown(reply) || fallback,
+    suggestions: suggestions.slice(0, 6),
+    checked: [...new Set(checked)],
+    added,
+    confirm: confirm.slice(0, 6),
+  };
 }

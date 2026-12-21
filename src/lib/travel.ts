@@ -1,4 +1,5 @@
-import { Attraction } from './types';
+import { Attraction, Hotel } from './types';
+import { dayLodgingEnds } from './utils';
 
 const OSRM_BASE = 'https://router.project-osrm.org/route/v1';
 
@@ -58,14 +59,37 @@ const BUS_OVERHEAD_MIN = 6;
 const TRAIN_AVG_KMH = 28;
 const TRAIN_OVERHEAD_MIN = 8;
 
+async function makeSegment(fromCoord: Coord, toCoord: Coord): Promise<TravelSegment> {
+  const drive = await fetchDrivingRoute(fromCoord, toCoord);
+  const distanceMeters = drive?.distanceMeters ?? haversineMeters(fromCoord, toCoord) * 1.3;
+  const distanceKm = distanceMeters / 1000;
+  return {
+    distanceMeters,
+    driveMinutes: drive ? Math.round(drive.durationSeconds / 60) : null,
+    walkMinutes: Math.round((distanceKm / WALK_AVG_KMH) * 60),
+    busMinutes: Math.round((distanceKm / BUS_AVG_KMH) * 60 + BUS_OVERHEAD_MIN),
+    trainMinutes: Math.round((distanceKm / TRAIN_AVG_KMH) * 60 + TRAIN_OVERHEAD_MIN),
+  };
+}
+
+// Keys for the legs between a day's lodging and its first/last event.
+export const startLegKey = (date: string, attractionId: string) => `start:${date}->${attractionId}`;
+export const endLegKey = (date: string, attractionId: string) => `${attractionId}->end:${date}`;
+
 // Computes one segment per pair of chronologically back-to-back, timed,
-// geocoded attractions on the same day — e.g. event 2 follows event 1.
+// geocoded attractions on the same day — e.g. event 2 follows event 1 — plus,
+// when hotels are given, one from the day's starting lodging to its first
+// event and one from its last event to the day's ending lodging.
 export async function getTravelSegments(
-  attractions: Attraction[]
+  attractions: Attraction[],
+  hotels: Hotel[] = []
 ): Promise<Record<string, TravelSegment>> {
   const byDate = new Map<string, Attraction[]>();
+  const timedByDate = new Map<string, Attraction[]>();
   for (const a of attractions) {
-    if (!a.scheduled_date || !a.start_time || a.lat == null || a.lng == null) continue;
+    if (!a.scheduled_date || !a.start_time) continue;
+    (timedByDate.get(a.scheduled_date) ?? timedByDate.set(a.scheduled_date, []).get(a.scheduled_date)!).push(a);
+    if (a.lat == null || a.lng == null) continue;
     const list = byDate.get(a.scheduled_date) ?? [];
     list.push(a);
     byDate.set(a.scheduled_date, list);
@@ -80,27 +104,29 @@ export async function getTravelSegments(
   }
 
   const result: Record<string, TravelSegment> = {};
+  const tasks: Promise<void>[] = pairs.map(async ([from, to]) => {
+    result[`${from.id}->${to.id}`] = await makeSegment({ lat: from.lat!, lng: from.lng! }, { lat: to.lat!, lng: to.lng! });
+  });
 
-  await Promise.all(
-    pairs.map(async ([from, to]) => {
-      const fromCoord = { lat: from.lat!, lng: from.lng! };
-      const toCoord = { lat: to.lat!, lng: to.lng! };
+  // Lodging → first event of the day, last event → lodging.
+  for (const [date, list] of timedByDate) {
+    list.sort((x, y) => x.start_time!.localeCompare(y.start_time!));
+    const { start, end } = dayLodgingEnds(hotels, date);
+    const first = list[0];
+    const last = list[list.length - 1];
+    if (start && start.lat != null && start.lng != null && first.lat != null && first.lng != null) {
+      tasks.push((async () => {
+        result[startLegKey(date, first.id)] = await makeSegment({ lat: start.lat!, lng: start.lng! }, { lat: first.lat!, lng: first.lng! });
+      })());
+    }
+    if (end && end.lat != null && end.lng != null && last.lat != null && last.lng != null) {
+      tasks.push((async () => {
+        result[endLegKey(date, last.id)] = await makeSegment({ lat: last.lat!, lng: last.lng! }, { lat: end.lat!, lng: end.lng! });
+      })());
+    }
+  }
 
-      const drive = await fetchDrivingRoute(fromCoord, toCoord);
-
-      const distanceMeters = drive?.distanceMeters ?? haversineMeters(fromCoord, toCoord) * 1.3;
-      const distanceKm = distanceMeters / 1000;
-
-      result[`${from.id}->${to.id}`] = {
-        distanceMeters,
-        driveMinutes: drive ? Math.round(drive.durationSeconds / 60) : null,
-        walkMinutes: Math.round((distanceKm / WALK_AVG_KMH) * 60),
-        busMinutes: Math.round((distanceKm / BUS_AVG_KMH) * 60 + BUS_OVERHEAD_MIN),
-        trainMinutes: Math.round((distanceKm / TRAIN_AVG_KMH) * 60 + TRAIN_OVERHEAD_MIN),
-      };
-    })
-  );
-
+  await Promise.all(tasks);
   return result;
 }
 

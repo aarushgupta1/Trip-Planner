@@ -1,6 +1,6 @@
 'use server';
 
-import { getAttractions } from '@/app/actions';
+import { getAttractions, getHotels } from '@/app/actions';
 import { getTrip } from '@/app/trips/actions';
 import { getTravelSegments, TravelSegment } from '@/lib/travel';
 import { getCitiesForDate, type TripCity, type TripPlace } from '@/lib/trip';
@@ -27,11 +27,22 @@ export async function getTripExtras(tripId: string): Promise<TripExtras> {
   const [weather, homeWeather, travelSegments] = await Promise.all([
     getWeatherForDates(trip).catch(() => ({})),
     getHomeWeather(trip),
-    getAttractions(tripId)
-      .then((attractions) => getTravelSegments(attractions))
+    Promise.all([getAttractions(tripId), getHotels(tripId)])
+      .then(([attractions, hotels]) => getTravelSegments(attractions, hotels))
       .catch(() => ({})),
   ]);
   return { weather, homeWeather, travelSegments };
+}
+
+// Just the travel times between back-to-back events, re-read from the saved
+// events. The calendar calls this again after events are added, moved or
+// re-located, so new pairs get their times without reloading the page.
+export async function getTripTravelSegments(tripId: string): Promise<Record<string, TravelSegment>> {
+  const trip = await getTrip(tripId); // null if it isn't yours — RLS
+  if (!trip) return {};
+  return Promise.all([getAttractions(tripId), getHotels(tripId)])
+    .then(([attractions, hotels]) => getTravelSegments(attractions, hotels))
+    .catch(() => ({}));
 }
 
 // One day's weather for one place, reusing the trip weather lookup with a

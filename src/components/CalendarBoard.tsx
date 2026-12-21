@@ -12,25 +12,28 @@ import {
   MouseSensor,
   TouchSensor,
 } from '@dnd-kit/core';
-import { useState, useTransition, useEffect, useRef, useMemo } from 'react';
+import { useState, useTransition, useEffect, useRef, useMemo, useCallback } from 'react';
 import { Attraction, DayNote, Hotel } from '@/lib/types';
-import { formatDate, timeAgo, formatTimeInZone, getHotelDates } from '@/lib/utils';
+import { formatDate, timeAgo, formatTimeInZone, dayLodgingEnds } from '@/lib/utils';
 import { getEditorName } from '@/lib/editorName';
 import { cityKey } from '@/lib/trip';
 import { useTrip } from './TripProvider';
 import { canSeeAttraction } from '@/lib/visibility';
 import type { TripPerson } from '@/app/trips/actions';
 import type { HomeWeather } from '@/app/trips/extras';
-import { DayWeather, HourlyWeather, weatherCodeInfo, weatherKindLabel } from '@/lib/weather';
-import { getDayHourly } from '@/app/trips/extras';
+import { DayWeather, HourlyWeather, feelsNote, weatherCodeInfo, weatherKindLabel } from '@/lib/weather';
+import { getDayHourly, getTripTravelSegments } from '@/app/trips/extras';
 import { getWordOfDay } from '@/lib/wordOfDay';
 import { TravelSegment, TravelMode } from '@/lib/travel';
 import {
   DAYS_PER_PAGE,
   GRID_START_HOUR,
   GRID_END_HOUR,
+  PIXELS_PER_HOUR,
+  LODGING_BAR_PX,
   getDuration,
   getEventHeight,
+  getEventTop,
   timeToMinutes,
   minutesToTime,
   DEFAULT_DURATION_MINUTES,
@@ -54,6 +57,7 @@ import GuidePanel from './GuidePanel';
 import AeroPlaneIcon from './AeroPlaneIcon';
 import PackingPanel from './PackingPanel';
 import MemoriesPanel from './MemoriesPanel';
+import { getUnseenPhotoCount, markPhotosSeen } from '@/app/photos/actions';
 import SlideIn from './SlideIn';
 import type { GuideSuggestion } from '@/lib/guide';
 import NotificationsMenu from './NotificationsMenu';
@@ -140,12 +144,15 @@ function HomeChip({ name, weather, label, arriving = false }: { name: string; we
           <span className="text-gray-300 dark:text-gray-600">/{weather.low}°</span>
         </div>
       )}
+      {weather && feelsNote(weather) && (
+        <div className="text-[9px] text-gray-400 dark:text-gray-500" title="What the temperature actually feels like, with wind and humidity">{feelsNote(weather)}</div>
+      )}
     </div>
   );
 }
 
 function DayHeader({
-  date, homeWeather, note, onNoteChange, onNoteCommit, weather, hotels, onHotelClick, onOpenMap, onOpenHourly, hourlyActive, hourlyLoading, dimmed, readOnly, isToday, prevDate,
+  date, homeWeather, note, onNoteChange, onNoteCommit, weather, onOpenMap, onOpenHourly, hourlyActive, hourlyLoading, dimmed, readOnly, isToday, prevDate,
 }: {
   date: string;
   homeWeather?: HomeWeather;
@@ -155,8 +162,6 @@ function DayHeader({
   onNoteChange: (v: string) => void;
   onNoteCommit: (v: string) => void;
   weather?: DayWeather[];
-  hotels: Hotel[];
-  onHotelClick: (hotel: Hotel) => void;
   onOpenMap: () => void;
   onOpenHourly: (city?: string) => void; // city = cityKey, when the day has several
   hourlyActive: boolean;
@@ -203,9 +208,6 @@ function DayHeader({
   // colour dot, so the same place isn't repeated.
   const previousKeys = prevDate ? getCitiesForDate(prevDate).map((c) => cityKey(c)) : [];
   const wordOfDay = getWordOfDay(trip, date);
-  // More than one hotel can be assigned to the same day (comparing options,
-  // a mid-stay switch) — same "render one per match" approach as cities.
-  const hotelsToday = hotels.filter((h) => getHotelDates(h).includes(date));
 
   return (
     <div
@@ -260,6 +262,9 @@ function DayHeader({
                         <span className="font-medium">{cityWeather.high}°</span>
                         <span className="text-gray-300 dark:text-gray-600">/{cityWeather.low}°</span>
                       </div>
+                      {feelsNote(cityWeather) && (
+                        <div className="text-[9px] text-gray-400 dark:text-gray-500" title="What the temperature actually feels like, with wind and humidity">{feelsNote(cityWeather)}</div>
+                      )}
                     </div>
                   );
                 })()}
@@ -313,21 +318,6 @@ function DayHeader({
                 ))}
               </div>
             )}
-          </div>
-        )}
-        {hotelsToday.length > 0 && (
-          <div className="flex items-center justify-center gap-1 mt-1 flex-wrap px-0.5">
-            {hotelsToday.map((hotel) => (
-              <button
-                key={hotel.id}
-                onClick={() => onHotelClick(hotel)}
-                title={`${hotel.name} — tap to view`}
-                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[9px] font-semibold bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/60 transition-colors max-w-full"
-              >
-                <span className="shrink-0">🏨</span>
-                <span className="truncate">{hotel.name}</span>
-              </button>
-            ))}
           </div>
         )}
         {isToday && wordOfDay && (
@@ -445,6 +435,10 @@ export default function CalendarBoard({
   const [showGuide, setShowGuide] = useState(false);
   const [showPacking, setShowPacking] = useState(false);
   const [showMemories, setShowMemories] = useState(false);
+  // Photos other people added since you last opened Photos (the badge).
+  const [newPhotos, setNewPhotos] = useState(0);
+  const memoriesOpenRef = useRef(false);
+  useEffect(() => { memoriesOpenRef.current = showMemories; }, [showMemories]);
   // An event Aero suggested, opened in the normal add-event form for review.
   const [guideSuggestion, setGuideSuggestion] = useState<GuideSuggestion | null>(null);
   const [colWidth, setColWidth] = useState(200);
@@ -456,6 +450,16 @@ export default function CalendarBoard({
   // Defaults assume desktop; the resize effect below corrects for the
   // actual viewport right after mount so this can render on the server.
   const [daysPerPage, setDaysPerPage] = useState(DAYS_PER_PAGE);
+  // Room taken by the open side panel (right column on wide screens, bottom
+  // sheet on phones). The calendar makes space instead of sitting underneath.
+  const [docks, setDocks] = useState<Record<string, { r: number; b: number }>>({});
+  const onPanelSize = useCallback((key: string, r: number, b: number) => {
+    setDocks((d) => (d[key]?.r === r && d[key]?.b === b ? d : { ...d, [key]: { r, b } }));
+  }, []);
+  const dockRight = Math.max(0, ...Object.values(docks).map((d) => d.r));
+  const dockBottom = Math.max(0, ...Object.values(docks).map((d) => d.b));
+  const dockRightRef = useRef(0);
+  useEffect(() => { dockRightRef.current = dockRight; }, [dockRight]);
   // Starts closed: on mobile this is the correct resting state already (no
   // open-then-slam-shut flash on mount), and on desktop the sidebar is always
   // visible regardless of this flag (forced by `sm:translate-x-0` below).
@@ -466,6 +470,46 @@ export default function CalendarBoard({
   const [, startTransition] = useTransition();
   const isOnline = useOnlineStatus();
   const { trip, dates: TRIP_DATES, nextDate, homeShiftMinutes } = useTrip();
+  // Travel times are first loaded with the page. After that, they're re-read
+  // whenever the timed events change, so new or moved events get times too.
+  const [liveSegments, setLiveSegments] = useState<Record<string, TravelSegment> | null>(null);
+  const segmentsSig = attractions
+    .filter((a) => a.scheduled_date && a.start_time)
+    .map((a) => `${a.id}|${a.scheduled_date}|${a.start_time}|${a.location ?? ''}`)
+    .sort()
+    .join(';') + '#' + hotels.map((h) => `${h.id}|${h.location ?? ''}|${h.check_in}|${h.check_out}|${(h.assigned_dates ?? []).join(',')}`).sort().join(';');
+  const firstSig = useRef<string | null>(null);
+  useEffect(() => {
+    if (firstSig.current === null) { firstSig.current = segmentsSig; return; }
+    if (firstSig.current === segmentsSig || !isOnline) return;
+    const t = setTimeout(() => {
+      getTripTravelSegments(trip.id).then(setLiveSegments).catch(() => {});
+    }, 1500);
+    return () => clearTimeout(t);
+  }, [segmentsSig, trip.id, isOnline]);
+  // Load the count, keep it current as others add photos, and clear it once you open Photos.
+  useEffect(() => {
+    getUnseenPhotoCount(trip.id).then(setNewPhotos).catch(() => {});
+    const client = getSupabaseClient();
+    if (!client) return;
+    const channel = client
+      .channel(`photo-badge-${trip.id}`)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'trip_photos', filter: `trip_id=eq.${trip.id}` }, (payload: { new: { created_by?: string } }) => {
+        if (payload.new.created_by === currentUserId) return;
+        if (memoriesOpenRef.current) markPhotosSeen(trip.id).catch(() => {});
+        else setNewPhotos((n) => n + 1);
+      })
+      .subscribe();
+    return () => { client.removeChannel(channel); };
+  }, [trip.id, currentUserId]);
+  useEffect(() => {
+    if (showMemories) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setNewPhotos(0);
+      markPhotosSeen(trip.id).catch(() => {});
+    }
+  }, [showMemories, trip.id]);
+
   const sync = useOfflineTrip({ tripId: trip.id, attractions, hotels, dayNotes, setAttractions, setHotels, setDayNotes });
   const now = useNowInZone(trip.timezone);
   const [lastSynced, setLastSynced] = useState<number | null>(null);
@@ -505,7 +549,8 @@ export default function CalendarBoard({
   useEffect(() => {
     const update = () => {
       const w = window.innerWidth;
-      const next = w < 640 ? 1 : w < 1024 ? 2 : DAYS_PER_PAGE;
+      const room = w - dockRightRef.current;
+      const next = w < 640 ? 1 : room < 1024 ? 2 : DAYS_PER_PAGE;
       setDaysPerPage((prev) => {
         if (!hasJumpedToToday.current) {
           // On first load, open straight to whichever page today falls on
@@ -513,7 +558,8 @@ export default function CalendarBoard({
           // page 1 — the whole point of this view is "what's happening now."
           setCurrentPage(pageForDate(TRIP_DATES, getNowInZone(trip.timezone).date, next));
         } else if (prev !== next) {
-          setCurrentPage(0);
+          // Keep the same first visible day when the width changes.
+          setCurrentPage((cp) => Math.floor((cp * prev) / next));
         }
         return next;
       });
@@ -523,7 +569,7 @@ export default function CalendarBoard({
     update();
     window.addEventListener('resize', update);
     return () => window.removeEventListener('resize', update);
-  }, [TRIP_DATES, trip.timezone]);
+  }, [TRIP_DATES, trip.timezone, dockRight]);
 
   // Opens straight to a specific event when the page was loaded via a
   // shared link (?event=<id>, copied from EditModal's link button) —
@@ -731,6 +777,12 @@ export default function CalendarBoard({
   const activeHourly = hourly?.find((h) => h.city === hourlyCity) ?? hourly?.[0] ?? null;
   const labelWidthPx = hourlyShown ? TIME_LABELS_HOURLY_PX : TIME_LABELS_PX;
 
+  // The calendar now runs midnight to midnight, so open it at the morning
+  // rather than in the middle of the night.
+  useEffect(() => {
+    if (scrollRef.current) scrollRef.current.scrollTop = LODGING_BAR_PX + 6.5 * PIXELS_PER_HOUR;
+  }, []);
+
   // Keep colWidth in sync with the actual rendered column width
   useEffect(() => {
     const el = scrollRef.current;
@@ -906,7 +958,22 @@ export default function CalendarBoard({
   };
 
   const handleAttractionCreated = (attraction: Attraction) => {
-    setAttractions((prev) => [...prev, attraction]);
+    setAttractions((prev) => (prev.some((a) => a.id === attraction.id) ? prev : [...prev, attraction]));
+  };
+
+  // Events Aero added: put them on the calendar, then show them (right day,
+  // right time of day) so it's obvious they're there.
+  const handleGuideAdded = (events: Attraction[]) => {
+    events.forEach(handleAttractionCreated);
+    const first = events.find((e) => e.scheduled_date);
+    if (!first) return;
+    setCurrentPage(pageForDate(TRIP_DATES, first.scheduled_date!, daysPerPage));
+    setToastMsg(`Added "${first.name}"${events.length > 1 ? ` and ${events.length - 1} more` : ''}`);
+    if (first.start_time) {
+      setTimeout(() => {
+        scrollRef.current?.scrollTo({ top: Math.max(0, LODGING_BAR_PX + getEventTop(first.start_time!) - 140), behavior: 'smooth' });
+      }, 200);
+    }
   };
 
   // Undoing re-inserts the exact row that was just deleted (same id and
@@ -963,7 +1030,10 @@ export default function CalendarBoard({
             />
           </div>
 
-          <div className="flex-1 flex flex-col overflow-hidden min-w-0">
+          <div
+              className="flex-1 flex flex-col overflow-hidden min-w-0 transition-[padding] duration-300 ease-out motion-reduce:transition-none max-sm:!pr-0 sm:!pb-0"
+              style={{ paddingRight: dockRight, paddingBottom: dockBottom }}
+            >
             {/* Pinned to the bottom-left of the screen so it never depends on
                 how long the lodging list or the calendar is. */}
             <div className="fixed bottom-10 left-5 z-40 flex items-center gap-3">
@@ -975,10 +1045,19 @@ export default function CalendarBoard({
                   title="Trip photos"
                 >
                   <Camera size={16} className="text-blue-600" />
-                  Memories
+                  Photos
                 </button>
-                <span className="memory-dot" style={{ width: 15, height: 15, left: 16, bottom: -18 }} aria-hidden />
-                <span className="memory-dot" style={{ width: 10, height: 10, left: 7, bottom: -32 }} aria-hidden />
+                {newPhotos > 0 && (
+                  <span
+                    className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-white bg-red-600 px-1 text-[10px] font-bold leading-none text-white"
+                    role="status"
+                    aria-label={`${newPhotos} new ${newPhotos === 1 ? 'photo' : 'photos'}`}
+                  >
+                    {newPhotos > 9 ? '9+' : newPhotos}
+                  </span>
+                )}
+                <span className="memory-dot" style={{ width: 13, height: 13, left: 12, bottom: -17 }} aria-hidden />
+                <span className="memory-dot" style={{ width: 9, height: 9, left: 3, bottom: -28 }} aria-hidden />
               </div>
               <SyncStatus sync={sync} isOnline={isOnline} />
             </div>
@@ -1132,8 +1211,6 @@ export default function CalendarBoard({
                   note={dayNotes[date] ?? ''}
                   weather={weather[date]}
                   homeWeather={homeWeather}
-                  hotels={hotels}
-                  onHotelClick={(hotel) => setHotelModalState({ mode: 'edit', hotel })}
                   onOpenMap={() => setMapDate(date)}
                   onOpenHourly={(city) => toggleHourly(date, city)}
                   hourlyActive={hourlyVisible && hourlyDate === date}
@@ -1150,22 +1227,28 @@ export default function CalendarBoard({
             {/* Anytime-zone spacer in time-label column + scrollable grid */}
             <div ref={scrollRef} className="flex flex-1 overflow-y-auto overflow-x-hidden">
               <TimeLabels widthPx={labelWidthPx} hourly={hourlyShown ? (activeHourly?.hours ?? null) : null} />
-              {visibleDates.map((date) => (
+              {visibleDates.map((date) => {
+                const ends = dayLodgingEnds(hotels, date);
+                return (
                 <DayColumn
                   key={date}
                   date={date}
+                  startLodging={ends.start}
+                  endLodging={ends.end}
+                  onLodgingClick={(hotel) => setHotelModalState({ mode: 'edit', hotel })}
                   attractions={scheduledByDate[date] ?? []}
                   onAttractionClick={setEditingAttraction}
                   onTimeSlotClick={(d, t) => setCreateSlot({ date: d, time: t })}
                   onAttractionResize={handleAttractionResize}
-                  travelSegments={travelSegments}
+                  travelSegments={liveSegments ?? travelSegments}
                   travelModes={travelModes}
                   onTravelModeChange={updateTravelMode}
                   readOnly={false}
                   nowMinutes={date === now?.date ? now.minutes : null}
                   dimmed={hourlyVisible && hourlyDate !== date}
                 />
-              ))}
+                );
+              })}
             </div>
           </div>
         </div>
@@ -1235,21 +1318,23 @@ export default function CalendarBoard({
         />
       )}
 
-      <SlideIn open={showPacking} label="Packing list" storageKey="packing" defaultWidth={520} minWidth={440}>
+      <SlideIn open={showPacking} label="Packing list" storageKey="packing" defaultWidth={520} minWidth={440} onSize={onPanelSize}>
         <PackingPanel tripId={trip.id} onClose={() => setShowPacking(false)} />
       </SlideIn>
 
-      <SlideIn open={showMemories} label="Memories" storageKey="memories" defaultWidth={460} minWidth={360}>
+      <SlideIn open={showMemories} label="Photos" storageKey="memories" defaultWidth={460} minWidth={360} onSize={onPanelSize}>
         <MemoriesPanel tripId={trip.id} onClose={() => setShowMemories(false)} />
       </SlideIn>
 
-      <SlideIn open={showGuide} label="Aero" storageKey="aero" defaultWidth={400} minWidth={320}>
+      <SlideIn open={showGuide} label="Aero" storageKey="aero" defaultWidth={400} minWidth={320} onSize={onPanelSize}>
         <GuidePanel
           tripId={trip.id}
           chatEnabled={guideEnabled}
           placesEnabled={placesEnabled}
           attractions={attractions}
           onAddSuggestion={setGuideSuggestion}
+          onEventsAdded={handleGuideAdded}
+          onEventRemoved={(id) => setAttractions((prev) => prev.filter((a) => a.id !== id))}
           onClose={() => setShowGuide(false)}
         />
       </SlideIn>

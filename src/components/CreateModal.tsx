@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from 'react';
 import { Attraction, Category, Hotel } from '@/lib/types';
-import { CATEGORY_LABELS, CATEGORY_ICONS, categoriesForTripType, formatDateFull, getMapsUrl, getDirectionsUrl, getHotelDates, CalendarTimezone } from '@/lib/utils';
+import { CATEGORY_LABELS, CATEGORY_ICONS, categoriesForTripType, formatDateFull, getMapsUrl, getDirectionsUrl, lodgingsForDay, CalendarTimezone } from '@/lib/utils';
 import { getNowInZone } from '@/lib/tripTime';
 import { useTrip } from './TripProvider';
 import { attractionPlaceholder } from '@/lib/placeExamples';
@@ -84,7 +84,7 @@ export default function CreateModal({ date, startTime, prefill, people, currentU
   // can apply" reasoning as the day header badges. No distance number here
   // (a brand new event has no geocoded lat/lng yet), just a directions link
   // built from address text on both ends.
-  const hotelsToday = hotels.filter((h) => getHotelDates(h).includes(form.scheduled_date));
+  const hotelsToday = lodgingsForDay(hotels, form.scheduled_date);
 
   const handleClose = () => {
     const hasChanges =
@@ -334,8 +334,10 @@ export default function CreateModal({ date, startTime, prefill, people, currentU
               a brand new event has no geocoded lat/lng until it's saved. */}
           {hotelsToday.length > 0 && form.location.trim() && (
             <div className="space-y-1.5">
-              {hotelsToday.map((hotel) => {
-                const directionsUrl = getDirectionsUrl(hotel, { lat: null, lng: null, location: form.location });
+              {hotelsToday.map(({ hotel, role }) => {
+                // Heading back to where you end the day goes the other way.
+                const there = { lat: null, lng: null, location: form.location };
+                const directionsUrl = role === 'end' ? getDirectionsUrl(there, hotel) : getDirectionsUrl(hotel, there);
                 if (!directionsUrl) return null;
                 return (
                   <div
@@ -344,7 +346,7 @@ export default function CreateModal({ date, startTime, prefill, people, currentU
                   >
                     <span className="flex items-center gap-1.5 text-blue-700 dark:text-blue-300 min-w-0">
                       <BedDouble size={12} className="shrink-0" />
-                      <span className="truncate">From {hotel.name}</span>
+                      <span className="truncate">{role === 'end' ? `To ${hotel.name} (end of day)` : role === 'start' ? `From ${hotel.name} (start of day)` : `From ${hotel.name}`}</span>
                     </span>
                     <a
                       href={directionsUrl}

@@ -5,6 +5,8 @@ import {
   formatDateFull,
   datesInRange,
   getHotelDates,
+  lodgingsForDay,
+  dayLodgingEnds,
   distanceKm,
   getDirectionsUrl,
   shiftTime,
@@ -119,8 +121,13 @@ describe('datesInRange', () => {
 
 // ---------------------------------------------------------------------------
 describe('getHotelDates', () => {
-  it('prefers an explicit assigned_dates list over the check-in/check-out range', () => {
-    const hotel = makeHotel({ check_in: '2026-08-09', check_out: '2026-08-11', assigned_dates: ['2026-08-09', '2026-08-12'] });
+  it('uses every day from check-in to check-out, even if a saved day list is stale', () => {
+    const hotel = makeHotel({ check_in: '2026-08-09', check_out: '2026-08-11', assigned_dates: ['2026-08-09'] });
+    expect(getHotelDates(hotel)).toEqual(['2026-08-09', '2026-08-10', '2026-08-11']);
+  });
+
+  it('uses the saved day list when there is no check-in/check-out pair', () => {
+    const hotel = makeHotel({ check_in: '2026-08-09', check_out: null, assigned_dates: ['2026-08-09', '2026-08-12'] });
     expect(getHotelDates(hotel)).toEqual(['2026-08-09', '2026-08-12']);
   });
 
@@ -199,5 +206,45 @@ describe('formatDateRange', () => {
 
   it('handles a single-day trip', () => {
     expect(formatDateRange('2026-08-06', '2026-08-06')).toBe('Aug 6, 2026');
+  });
+});
+
+describe('lodgingsForDay', () => {
+  const a = makeHotel({ id: 'a', name: 'A', check_in: '2026-08-09', check_out: '2026-08-11' });
+  const b = makeHotel({ id: 'b', name: 'B', check_in: '2026-08-11', check_out: '2026-08-14' });
+
+  it('gives one lodging for an ordinary day', () => {
+    expect(lodgingsForDay([a, b], '2026-08-10')).toEqual([{ hotel: a, role: 'stay' }]);
+    expect(lodgingsForDay([a, b], '2026-08-13')).toEqual([{ hotel: b, role: 'stay' }]);
+  });
+
+  it('on a changeover day, starts at the first lodging and ends at the second', () => {
+    expect(lodgingsForDay([b, a], '2026-08-11')).toEqual([
+      { hotel: a, role: 'start' },
+      { hotel: b, role: 'end' },
+    ]);
+  });
+
+  it('returns nothing when no lodging covers the day', () => {
+    expect(lodgingsForDay([a, b], '2026-08-20')).toEqual([]);
+  });
+});
+
+describe('dayLodgingEnds', () => {
+  const a = makeHotel({ id: 'a', name: 'A', check_in: '2026-08-09', check_out: '2026-08-11' });
+  const b = makeHotel({ id: 'b', name: 'B', check_in: '2026-08-11', check_out: '2026-08-14' });
+
+  it('a mid-stay day starts and ends at the same lodging', () => {
+    expect(dayLodgingEnds([a, b], '2026-08-10')).toEqual({ start: a, end: a });
+  });
+  it('shows a lodging at both ends of every day it applies to, including check-in and check-out days', () => {
+    expect(dayLodgingEnds([a], '2026-08-09')).toEqual({ start: a, end: a });
+    expect(dayLodgingEnds([b], '2026-08-14')).toEqual({ start: b, end: b });
+  });
+  it('a changeover day starts at the first and ends at the second', () => {
+    expect(dayLodgingEnds([a, b], '2026-08-11')).toEqual({ start: a, end: b });
+  });
+  it('is empty with no lodging', () => {
+    expect(dayLodgingEnds([a, b], '2026-08-20')).toEqual({ start: null, end: null });
   });
 });

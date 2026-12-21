@@ -1,7 +1,7 @@
 import { Attraction, Category, Hotel } from './types';
 import { Trip, getCitiesForDate } from './trip';
 import { SELECTABLE_CATEGORIES, TripType, categoriesForTripType, getHotelDates } from './utils';
-import { DayWeather, weatherCodeInfo } from './weather';
+import { DayWeather, feelsNote, weatherCodeInfo } from './weather';
 import { ItineraryIssue } from './itineraryCheck';
 
 // Shared between the guide's server action and its chat panel.
@@ -26,6 +26,8 @@ export interface GuideSuggestion {
 export const MAX_GUIDE_MESSAGES = 20;
 export const MAX_GUIDE_MESSAGE_CHARS = 2000;
 export const MAX_SUGGESTIONS = 6;
+// Up to this many events Aero adds straight away; more than this needs a tap to confirm.
+export const AUTO_ADD_MAX = 2;
 
 // Everything the model needs to know about the trip, as compact text. Event
 // and note text is typed in by people, so it's fenced off as data and the
@@ -39,6 +41,13 @@ export function buildGuideContext(input: {
   issues?: ItineraryIssue[];
 }): string {
   const { trip, attractions, hotels, dayNotes, weather = {}, issues = [] } = input;
+  const weekday = (date: string) => new Date(date + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' });
+  let today = '';
+  try {
+    today = new Intl.DateTimeFormat('en-CA', { timeZone: trip.timezone }).format(new Date());
+  } catch {
+    today = new Date().toISOString().slice(0, 10);
+  }
   const dates: string[] = [];
   for (let d = new Date(trip.start_date + 'T12:00:00Z'); d <= new Date(trip.end_date + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + 1)) {
     dates.push(d.toISOString().slice(0, 10));
@@ -47,6 +56,7 @@ export function buildGuideContext(input: {
   const lines: string[] = [];
   lines.push(`Trip: ${trip.name}`);
   lines.push(`Dates: ${trip.start_date} to ${trip.end_date} (${dates.length} days). Calendar timezone: ${trip.timezone}.`);
+  lines.push(`Today is ${today} (${weekday(today)}). Use the weekdays below to turn "Tuesday" or "tomorrow" into a date.`);
   lines.push(`Stops: ${trip.cities.map((c) => `${c.name}, ${c.country} (${c.start_date} to ${c.end_date})`).join('; ')}`);
   // The asker's own start and end cities (private to them), for flight/arrival advice.
   const from = trip.my_origin?.name;
@@ -57,12 +67,12 @@ export function buildGuideContext(input: {
   for (const date of dates) {
     const cities = getCitiesForDate(trip.cities, date).map((c) => c.name).join(' + ') || 'unknown city';
     const w = (weather[date] ?? [])
-      .map((x) => `${weatherCodeInfo(x.code).label} ${x.high}°/${x.low}°F${x.kind === 'typical' ? ' (historical average)' : ''}`)
+      .map((x) => `${weatherCodeInfo(x.code).label} ${x.high}°/${x.low}°F${feelsNote(x) ? ` (${feelsNote(x)?.replace('feels', 'feels like')}F)` : ''}${x.kind === 'typical' ? ' (historical average)' : ''}`)
       .join(', ');
     const legNote = [from && date === dates[0] ? `traveller arrives from ${from}` : '', to && date === dates[dates.length - 1] ? `traveller returns to ${to}` : '']
       .filter(Boolean)
       .join('; ');
-    lines.push(`## ${date} — ${cities}${legNote ? ` (${legNote})` : ''}${w ? ` — ${w}` : ''}`);
+    lines.push(`## ${date} (${weekday(date)}) — ${cities}${legNote ? ` (${legNote})` : ''}${w ? ` — ${w}` : ''}`);
     const stay = hotels.filter((h) => getHotelDates(h).includes(date)).map((h) => h.name);
     if (stay.length) lines.push(`Lodging: ${stay.join(', ')}`);
     const day = attractions
@@ -102,6 +112,8 @@ export function buildGuideSystemPrompt(context: string, opts: { lookupEnabled?: 
     '- Do not invent places. Only suggest real, well-known places you are confident exist in that city.',
     '- When you recommend specific places to visit, ALSO call the suggest_events tool with them (at most 6) so the user can add them with one tap, and still write a short reply explaining your picks. Pick dates within the trip and times that fit the day, leaving travel time and not overlapping existing events.',
     '- If the user is only chatting or asking a question, answer without calling the tool.',
+    '- When the user asks you to add, schedule, put or book something on the calendar ("add dinner at Figlmüller Tuesday at 7", "put the Belvedere on Thursday morning"), call the add_to_calendar tool. Do not use suggest_events for these requests, and never just describe what you would add. Use your best judgment about whether to ask first: if you can place it sensibly, just add it, filling gaps with sensible defaults (breakfast about 08:30 for an hour, lunch about 12:30 for an hour, dinner about 19:00 for ninety minutes, a museum or sight about 10:00 for two hours, a day-long activity from 09:00), the right city for that day, and the matching category, and say which assumption you made in your reply. Only ask a question when you truly cannot place it: no day given and several days would fit, or a name that could mean very different places. Ask at most one short question, and never ask about details that do not matter. Dates must be trip days; use the weekday list below.',
+    '- The add_to_calendar tool result tells you what really happened. Only say something was added if the result says so; confirm in one sentence ("Added dinner at Figlmüller on Tuesday at 7pm"), mention any time conflict it reports, and do not repeat the details. If it says the events need confirmation, tell the user to review them and tap Add all. If it reports an error, say so plainly. You cannot edit or delete events.',
     '- Temperatures are in °F.',
     ...(opts.tripType === 'ski'
       ? ['- This is a ski trip: favour slopes, lessons, gear rental, lodges and après-ski, and keep in mind snow conditions and lift hours.']
@@ -166,6 +178,18 @@ export const SUGGEST_EVENTS_TOOL = {
     required: ['events'],
   },
 } as const;
+
+export function addToCalendarToolFor(type: TripType) {
+  const tool = JSON.parse(JSON.stringify(SUGGEST_EVENTS_TOOL)) as Record<string, unknown> & typeof SUGGEST_EVENTS_TOOL;
+  (tool.input_schema.properties.events.items.properties.category as { enum: readonly string[] }).enum = categoriesForTripType(type);
+  return {
+    ...tool,
+    name: 'add_to_calendar',
+    description:
+      'Add events to the trip calendar right now. Only call this when the user explicitly asked you to add, schedule or book something. Not for recommendations (use suggest_events for those).',
+  };
+}
+export const ADD_TO_CALENDAR_NAME = 'add_to_calendar';
 
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -235,3 +259,11 @@ export const LOOKUP_PLACE_TOOL = {
     required: ['query'],
   },
 } as const;
+
+// Does the person's last message ask for something to be put on the calendar
+// (as opposed to asking what they should add)?
+const ADD_INTENT = /\b(add|schedule|put|pencil|slot|book|block)\b/i;
+const NOT_ADD_INTENT = /\b(what|which|where|any)\b.*\b(should|could|can|would|ideas?)\b|recommend|suggest|ideas?\b|options?\b/i;
+export function wantsToAdd(message: string): boolean {
+  return ADD_INTENT.test(message) && !NOT_ADD_INTENT.test(message);
+}
