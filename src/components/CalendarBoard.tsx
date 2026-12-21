@@ -147,7 +147,7 @@ function HomeChip({ name, weather, label, arriving = false }: { name: string; we
         </div>
       )}
       {weather && feelsNote(weather) && (
-        <div className="text-[9px] text-gray-400 dark:text-gray-500" title="What the temperature actually feels like, with wind and humidity">{feelsNote(weather)}</div>
+        <div className="text-[9px] text-gray-400 dark:text-gray-500" title="What the temperature actually feels like, with wind and humidity">({feelsNote(weather)})</div>
       )}
     </div>
   );
@@ -265,7 +265,7 @@ function DayHeader({
                         <span className="text-gray-300 dark:text-gray-600">/{cityWeather.low}°</span>
                       </div>
                       {feelsNote(cityWeather) && (
-                        <div className="text-[9px] text-gray-400 dark:text-gray-500" title="What the temperature actually feels like, with wind and humidity">{feelsNote(cityWeather)}</div>
+                        <div className="text-[9px] text-gray-400 dark:text-gray-500" title="What the temperature actually feels like, with wind and humidity">({feelsNote(cityWeather)})</div>
                       )}
                     </div>
                   );
