@@ -225,13 +225,6 @@ export default function GuidePanel({
     listen('voice');
   };
 
-  // In voice mode, cut Aero off and speak your next turn.
-  const interrupt = () => {
-    stopBarge();
-    stopTalking();
-    if (modeRef.current === 'voice') listen('voice');
-  };
-
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [turns, isPending]);
@@ -404,9 +397,6 @@ export default function GuidePanel({
                   >
                     Talk over: {bargeOn ? 'on' : 'off'}
                   </button>
-                )}
-                {speaking && (
-                  <button onClick={interrupt} className="rounded-lg border border-blue-200 px-2.5 py-1 text-xs font-semibold text-blue-800 hover:bg-blue-100 dark:border-blue-800 dark:text-blue-200 dark:hover:bg-blue-900/40">Interrupt</button>
                 )}
                 <button onClick={toggleVoiceMode} className="rounded-lg bg-blue-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-blue-700">End</button>
               </span>
