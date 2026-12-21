@@ -357,11 +357,11 @@ export default function GuidePanel({
                 <p className="font-serif text-lg leading-snug text-gray-900 dark:text-gray-100">
                   Ask Aero anything about this trip.
                 </p>
-                <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                  {placesEnabled
-                    ? 'I know your plans, lodgings and weather, and can look up hours, ratings and prices on Google Maps and forecasts on Open-Meteo. Double-check before you go.'
-                    : 'I can see your days, lodgings and weather, so my ideas fit what you’ve already planned. Double-check opening hours before you go.'}
-                </p>
+                {placesEnabled && (
+                  <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                    I know your plans, lodgings and weather, and can look up hours, ratings and prices on Google Maps and forecasts on Open-Meteo. Double-check before you go.
+                  </p>
+                )}
                 {!chatEnabled && (
                   <p className="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
                     Aero’s chat isn’t switched on for this app yet.
@@ -601,6 +601,7 @@ export default function GuidePanel({
               <Send size={16} />
             </button>
           </form>
+          <p className="px-4 pb-2 text-center text-[10px] text-gray-400 dark:text-gray-500">Double-check important information as Aero is AI.</p>
       </>
     </>
   );

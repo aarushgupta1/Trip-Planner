@@ -227,13 +227,14 @@ function HomeChip({ name, weather, label, arriving = false }: { name: string; we
 }
 
 function DayHeader({
-  date, homeWeather, weather, onOpenHourly, hourlyActive, hourlyLoading, dimmed, readOnly, isToday, prevDate,
+  date, homeWeather, weather, corner, onOpenHourly, hourlyActive, hourlyLoading, dimmed, readOnly, isToday, prevDate,
 }: {
   date: string;
   homeWeather?: HomeWeather;
   // The day before this one on screen (undefined for the first visible day).
   prevDate?: string;
   weather?: DayWeather[];
+  corner?: React.ReactNode; // tucked into the top-right of this day's header
   onOpenHourly: (city?: string) => void; // city = cityKey, when the day has several
   hourlyActive: boolean;
   hourlyLoading: boolean;
@@ -283,11 +284,12 @@ function DayHeader({
   return (
     <div
       className={[
-        'flex-1 border-l border-gray-100 dark:border-gray-800 first:border-l-0 flex flex-col transition-opacity duration-200',
+        'relative flex-1 border-l border-gray-100 dark:border-gray-800 first:border-l-0 flex flex-col transition-opacity duration-200',
         dimmed ? 'opacity-35' : '',
         isToday ? 'bg-blue-50/60 dark:bg-blue-950/30 border-t-2 border-t-red-600 dark:border-t-red-500' : '',
       ].join(' ')}
     >
+      {corner && <div className="absolute right-1 top-1 z-10">{corner}</div>}
       <div className="text-center pt-2 pb-1 px-1">
         <div className={['text-[10px] font-bold uppercase tracking-wider', isToday ? 'text-red-600 dark:text-red-400' : 'text-gray-400 dark:text-gray-500'].join(' ')}>
           {isToday ? 'Today' : weekday}
@@ -1239,11 +1241,6 @@ export default function CalendarBoard({
               </div>
             </div>
 
-            {/* Temperature unit, tucked under the Aero button */}
-            <div className="flex justify-end bg-white dark:bg-gray-900 border-b border-gray-100 dark:border-gray-800 px-2 py-1 shrink-0">
-              <TempToggle />
-            </div>
-
             {/* Header row: time-label spacer + day names */}
             <div className="flex border-b border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 shrink-0">
               <div
@@ -1274,6 +1271,7 @@ export default function CalendarBoard({
                   prevDate={TRIP_DATES[currentPage * daysPerPage + i - 1]}
                   weather={weather[date]}
                   homeWeather={homeWeather}
+                  corner={i === visibleDates.length - 1 ? <TempToggle /> : undefined}
                   onOpenHourly={(city) => toggleHourly(date, city)}
                   hourlyActive={hourlyVisible && hourlyDate === date}
                   hourlyLoading={hourlyVisible && hourlyDate === date && !hourly}
