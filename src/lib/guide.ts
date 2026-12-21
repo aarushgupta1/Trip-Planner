@@ -26,6 +26,15 @@ export interface GuideSuggestion {
 export const MAX_GUIDE_MESSAGES = 20;
 export const MAX_GUIDE_MESSAGE_CHARS = 2000;
 export const MAX_SUGGESTIONS = 6;
+export const MAX_EDITS_PER_ANSWER = 6;
+
+// Something Aero changed on the calendar, kept whole so it can be undone.
+export type AeroEdit =
+  | { kind: 'moved'; before: Attraction; after: Attraction }
+  | { kind: 'deleted'; before: Attraction };
+
+// Events are shown to the model with a short reference so it can point at one.
+export const shortId = (id: string) => id.slice(0, 8);
 // Up to this many events Aero adds straight away; more than this needs a tap to confirm.
 export const AUTO_ADD_MAX = 2;
 
@@ -84,7 +93,7 @@ export function buildGuideContext(input: {
       const extra = [a.location && `at ${a.location}`, a.opening_hours && `hours: ${a.opening_hours}`, a.open_days && `open: ${a.open_days}`]
         .filter(Boolean)
         .join('; ');
-      lines.push(`- ${time} [${a.category}] ${a.name}${extra ? ` (${extra})` : ''}`);
+      lines.push(`- ${time} [${a.category}] ${a.name}${extra ? ` (${extra})` : ''} #${shortId(a.id)}`);
     }
     if (dayNotes[date]) lines.push(`Note: ${dayNotes[date].slice(0, 300)}`);
   }
@@ -113,7 +122,8 @@ export function buildGuideSystemPrompt(context: string, opts: { lookupEnabled?: 
     '- When you recommend specific places to visit, ALSO call the suggest_events tool with them (at most 6) so the user can add them with one tap, and still write a short reply explaining your picks. Pick dates within the trip and times that fit the day, leaving travel time and not overlapping existing events.',
     '- If the user is only chatting or asking a question, answer without calling the tool.',
     '- When the user asks you to add, schedule, put or book something on the calendar ("add dinner at Figlmüller Tuesday at 7", "put the Belvedere on Thursday morning"), call the add_to_calendar tool. Do not use suggest_events for these requests, and never just describe what you would add. Use your best judgment about whether to ask first: if you can place it sensibly, just add it, filling gaps with sensible defaults (breakfast about 08:30 for an hour, lunch about 12:30 for an hour, dinner about 19:00 for ninety minutes, a museum or sight about 10:00 for two hours, a day-long activity from 09:00), the right city for that day, and the matching category, and say which assumption you made in your reply. Only ask a question when you truly cannot place it: no day given and several days would fit, or a name that could mean very different places. Ask at most one short question, and never ask about details that do not matter. Dates must be trip days; use the weekday list below.',
-    '- The add_to_calendar tool result tells you what really happened. Only say something was added if the result says so; confirm in one sentence ("Added dinner at Figlmüller on Tuesday at 7pm"), mention any time conflict it reports, and do not repeat the details. If it says the events need confirmation, tell the user to review them and tap Add all. If it reports an error, say so plainly. You cannot edit or delete events.',
+    '- The add_to_calendar tool result tells you what really happened. Only say something was added if the result says so; confirm in one sentence ("Added dinner at Figlmüller on Tuesday at 7pm"), mention any time conflict it reports, and do not repeat the details. If it says the events need confirmation, tell the user to review them and tap Add all. If it reports an error, say so plainly.',
+    '- You can also move and delete events already on the calendar, with move_event and delete_event. Every event in the trip data ends with a reference like #ab12cd34; use that exact reference. Use your best judgment: if the request clearly points at one event, just do it. If it could mean several events, or you cannot tell which one, ask which one. Moving keeps the event\'s length unless the user gives a new end time; only change what they asked for. The user can undo anything you change, but still only do what was asked, and never delete or move more events than the user named. After acting, say in one sentence what you did. You cannot edit anything else about an event (name, place, notes).',
     '- Temperatures are in °F.',
     ...(opts.tripType === 'ski'
       ? ['- This is a ski trip: favour slopes, lessons, gear rental, lodges and après-ski, and keep in mind snow conditions and lift hours.']
@@ -190,6 +200,31 @@ export function addToCalendarToolFor(type: TripType) {
   };
 }
 export const ADD_TO_CALENDAR_NAME = 'add_to_calendar';
+
+export const MOVE_EVENT_TOOL = {
+  name: 'move_event',
+  description: 'Move an existing calendar event to another day and/or time. Only when the user asked to move, reschedule or change the time of that event.',
+  input_schema: {
+    type: 'object',
+    properties: {
+      id: { type: 'string', description: 'The event reference from the trip data, like ab12cd34 (without the #)' },
+      date: { type: 'string', description: 'New date YYYY-MM-DD, a day of the trip. Omit to keep the same day.' },
+      start_time: { type: 'string', description: 'New start time, 24-hour HH:MM. Omit to keep it.' },
+      end_time: { type: 'string', description: 'New end time, 24-hour HH:MM. Omit to keep the same length.' },
+    },
+    required: ['id'],
+  },
+} as const;
+
+export const DELETE_EVENT_TOOL = {
+  name: 'delete_event',
+  description: 'Delete an existing calendar event. Only when the user asked to delete, remove or cancel that event.',
+  input_schema: {
+    type: 'object',
+    properties: { id: { type: 'string', description: 'The event reference from the trip data, like ab12cd34 (without the #)' } },
+    required: ['id'],
+  },
+} as const;
 
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 

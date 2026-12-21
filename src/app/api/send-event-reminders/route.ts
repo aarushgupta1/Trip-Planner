@@ -8,7 +8,8 @@ import { formatTime } from '@/lib/utils';
 // Not a page — always run this fresh, never statically cached.
 export const dynamic = 'force-dynamic';
 
-const REMINDER_MINUTES = 30;
+const DEFAULT_LEAD_MINUTES = 30;
+const MAX_LEAD_MINUTES = 120;
 
 // This runs from a cron job with nobody signed in, so it has to use the
 // service-role key (server-only, bypasses Row Level Security) to see every
@@ -110,29 +111,31 @@ async function handleReminders(request: NextRequest) {
     const now = getNowInZone(trip.timezone);
     if (a.scheduled_date !== now.date) return false;
     const minutesUntil = timeToMinutes(a.start_time) - now.minutes;
-    return minutesUntil >= 0 && minutesUntil <= REMINDER_MINUTES;
+    return minutesUntil >= 0 && minutesUntil <= MAX_LEAD_MINUTES;
   });
 
   if (upcoming.length === 0) {
     return NextResponse.json({ checked: 0, reminded: 0, pushesSent: 0 });
   }
 
-  const { data: alreadySent } = await supabase
-    .from('event_reminders_sent')
-    .select('attraction_id')
-    .in('attraction_id', upcoming.map((a) => a.id));
-  const alreadySentIds = new Set((alreadySent ?? []).map((r) => r.attraction_id as string));
-
-  const toRemind = upcoming.filter((a) => !alreadySentIds.has(a.id));
-  if (toRemind.length === 0) {
-    return NextResponse.json({ checked: upcoming.length, reminded: 0, pushesSent: 0 });
-  }
+  // Already reminded: either before reminders became per-person (everyone on
+  // the event was notified together) or individually since.
+  const ids = upcoming.map((a) => a.id);
+  const [{ data: sentAll }, { data: sentUser }] = await Promise.all([
+    supabase.from('event_reminders_sent').select('attraction_id').in('attraction_id', ids),
+    supabase.from('event_reminders_user_sent').select('attraction_id, user_id').in('attraction_id', ids),
+  ]);
+  const sentToEveryone = new Set((sentAll ?? []).map((r) => r.attraction_id as string));
+  const sentToUser = new Set((sentUser ?? []).map((r) => `${r.attraction_id}:${r.user_id}`));
 
   // Everyone on each trip: its owner plus any invited members.
-  const tripIds = [...new Set(toRemind.map((a) => a.trip_id))];
-  const { data: memberRows } = await supabase.from('trip_members').select('trip_id, user_id').in('trip_id', tripIds);
+  const tripIds = [...new Set(upcoming.map((a) => a.trip_id))];
+  const [{ data: memberRows }, { data: prefRows }] = await Promise.all([
+    supabase.from('trip_members').select('trip_id, user_id').in('trip_id', tripIds),
+    supabase.from('trip_reminder_prefs').select('trip_id, user_id, minutes').in('trip_id', tripIds),
+  ]);
   const recipientsByTrip = new Map<string, Set<string>>();
-  for (const a of toRemind) {
+  for (const a of upcoming) {
     const set = recipientsByTrip.get(a.trip_id) ?? new Set<string>();
     set.add(ownerOf(a));
     recipientsByTrip.set(a.trip_id, set);
@@ -140,6 +143,10 @@ async function handleReminders(request: NextRequest) {
   for (const m of (memberRows ?? []) as { trip_id: string; user_id: string }[]) {
     recipientsByTrip.get(m.trip_id)?.add(m.user_id);
   }
+  // How long before an event each person asked to be reminded (30 if they never chose).
+  const leadOf = new Map<string, number>();
+  for (const p of (prefRows ?? []) as { trip_id: string; user_id: string; minutes: number }[]) leadOf.set(`${p.trip_id}:${p.user_id}`, p.minutes);
+
   const allRecipients = new Set<string>();
   recipientsByTrip.forEach((set) => set.forEach((id) => allRecipients.add(id)));
 
@@ -154,16 +161,30 @@ async function handleReminders(request: NextRequest) {
   const subs = (subscriptions ?? []) as SubscriptionRow[];
   const invalidSubscriptionIds = new Set<string>();
   let pushesSent = 0;
+  let reminded = 0;
 
-  for (const attraction of toRemind) {
+  for (const attraction of upcoming) {
+    if (sentToEveryone.has(attraction.id)) continue;
+    const trip = Array.isArray(attraction.trips) ? attraction.trips[0] : attraction.trips;
+    const minutesUntil = timeToMinutes(attraction.start_time) - getNowInZone(trip!.timezone).minutes;
+
+    // People whose chosen lead time has now arrived and who haven't been told yet.
+    const due = [...(recipientsByTrip.get(attraction.trip_id) ?? [])].filter((userId) => {
+      if (attraction.visible_to && !attraction.visible_to.includes(userId)) return false;
+      if (sentToUser.has(`${attraction.id}:${userId}`)) return false;
+      return minutesUntil <= (leadOf.get(`${attraction.trip_id}:${userId}`) ?? DEFAULT_LEAD_MINUTES);
+    });
+    if (due.length === 0) continue;
+
     const title = `Starting soon: ${attraction.name}`;
     const body = attraction.location
       ? `Starts at ${formatTime(attraction.start_time)} — ${attraction.location}`
       : `Starts at ${formatTime(attraction.start_time)}`;
     const payload = JSON.stringify({ title, body, tag: `event-${attraction.id}`, url: `/trips/${attraction.trip_id}` });
+    const dueSet = new Set(due);
 
     await Promise.all(
-      subs.filter((sub) => recipientsByTrip.get(attraction.trip_id)?.has(sub.user_id) && (!attraction.visible_to || attraction.visible_to.includes(sub.user_id))).map(async (sub) => {
+      subs.filter((sub) => dueSet.has(sub.user_id)).map(async (sub) => {
         try {
           await webpush.sendNotification(
             { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
@@ -180,10 +201,10 @@ async function handleReminders(request: NextRequest) {
       })
     );
 
-    // Marked as handled regardless of individual push failures above — the
-    // reminder cycle for this attraction has been attempted; we don't want
-    // to keep retrying it every cron tick until its start time passes.
-    await supabase.from('event_reminders_sent').insert({ attraction_id: attraction.id });
+    // Marked as handled regardless of individual push failures above — we
+    // don't want to keep retrying every cron tick until the start time passes.
+    await supabase.from('event_reminders_user_sent').insert(due.map((userId) => ({ attraction_id: attraction.id, user_id: userId })));
+    reminded++;
   }
 
   if (invalidSubscriptionIds.size > 0) {
@@ -192,7 +213,7 @@ async function handleReminders(request: NextRequest) {
 
   return NextResponse.json({
     checked: upcoming.length,
-    reminded: toRemind.length,
+    reminded,
     pushesSent,
     subscriptionsPruned: invalidSubscriptionIds.size,
   });

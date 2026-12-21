@@ -11,6 +11,7 @@ import { readSnapshot, writeSnapshot } from '@/lib/offline/snapshot';
 import { preparePhoto, type PhotoJob } from '@/lib/photoUpload';
 import { groupByDay, photoDay, MAX_PHOTOS_PER_TRIP, type Photo } from '@/lib/photos';
 import { formatDateFull } from '@/lib/utils';
+import { ZipBuilder } from '@/lib/zip';
 import { useTrip } from './TripProvider';
 import { useOnlineStatus } from '@/lib/useOnlineStatus';
 
@@ -19,12 +20,13 @@ const MemoryMap = dynamic(() => import('./MemoryMap'), { ssr: false });
 // The trip's shared photo album, with every photo that has a location pinned
 // on a map. Photos added offline wait on this device and upload later.
 export default function MemoriesPanel({ tripId, onClose }: { tripId: string; onClose: () => void }) {
-  const { dates, getCityForDate, getCitiesForDate } = useTrip();
+  const { trip, dates, getCityForDate, getCitiesForDate } = useTrip();
   const isOnline = useOnlineStatus();
   const [photos, setPhotos] = useState<Photo[] | null>(null);
   const [pending, setPending] = useState<Photo[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [zipping, setZipping] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null); // photo id in the viewer
   const [focus, setFocus] = useState<Photo | null>(null);
   const objectUrls = useRef<string[]>([]);
@@ -83,6 +85,48 @@ export default function MemoriesPanel({ tripId, onClose }: { tripId: string; onC
       .subscribe();
     return () => { client.removeChannel(ch); };
   }, [tripId, refresh]);
+
+  // Backup: every uploaded photo in one ZIP on this device (the copies stored
+  // in the app, in the order taken).
+  const downloadAll = async () => {
+    const list = photos ?? [];
+    if (zipping || list.length === 0) return;
+    if (!isOnline) { setError('Downloading photos needs a connection.'); return; }
+    setError(null);
+    setZipping(`0/${list.length}`);
+    try {
+      const data: Uint8Array[] = new Array(list.length);
+      let next = 0;
+      let done = 0;
+      const worker = async () => {
+        while (next < list.length) {
+          const i = next++;
+          const res = await fetch(list[i].url);
+          if (!res.ok) throw new Error('fetch failed');
+          data[i] = new Uint8Array(await res.arrayBuffer());
+          setZipping(`${++done}/${list.length}`);
+        }
+      };
+      await Promise.all([worker(), worker(), worker(), worker()]);
+      const zip = new ZipBuilder();
+      list.forEach((p, i) => {
+        const stamp = p.takenAt ? `_${p.takenAt.slice(0, 16).replace('T', '_').replace(':', '-')}` : '';
+        zip.add(`${String(i + 1).padStart(3, '0')}${stamp}.jpg`, data[i], p.takenAt ? new Date(p.takenAt) : new Date());
+      });
+      const url = URL.createObjectURL(zip.finish());
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${trip.name.replace(/[^\w\- ]+/g, '').trim() || 'trip'} photos.zip`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch {
+      setError("Couldn't download every photo. Check your connection and try again.");
+    } finally {
+      setZipping(null);
+    }
+  };
 
   const all = [...(photos ?? []).filter((p) => !pending.some((q) => q.id === p.id)), ...pending];
   const located = all.filter((p) => p.lat != null && p.lng != null);
@@ -290,6 +334,17 @@ export default function MemoriesPanel({ tripId, onClose }: { tripId: string; onC
           {photos && <span className="text-xs text-gray-400 dark:text-gray-500">{all.length}/{MAX_PHOTOS_PER_TRIP} photos</span>}
         </div>
         <div className="flex items-center gap-1">
+          {(photos?.length ?? 0) > 0 && (
+            <button
+              type="button"
+              onClick={() => void downloadAll()}
+              disabled={!!zipping}
+              title="Download every photo as a ZIP, as a backup on this device"
+              className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-semibold text-blue-700 transition-colors hover:bg-blue-50 disabled:opacity-60 dark:text-blue-400 dark:hover:bg-blue-950/40"
+            >
+              <Download size={13} /> {zipping ? `Preparing ${zipping}` : 'Download all'}
+            </button>
+          )}
           {all.length > 0 && (
             <button
               type="button"

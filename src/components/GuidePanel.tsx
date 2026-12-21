@@ -4,9 +4,9 @@ import { useEffect, useRef, useState, useTransition } from 'react';
 import AeroPlaneIcon from './AeroPlaneIcon';
 import { AudioLines, CalendarPlus, Check, Mic, Send, Square, Undo2, Volume2, X } from 'lucide-react';
 import { addGuideEvents, askGuide } from '@/app/guide/actions';
-import { deleteAttraction } from '@/app/actions';
+import { deleteAttraction, restoreAttraction, updateAttraction } from '@/app/actions';
 import { Attraction } from '@/lib/types';
-import { GuideMessage, GuideSuggestion } from '@/lib/guide';
+import { AeroEdit, GuideMessage, GuideSuggestion } from '@/lib/guide';
 import { CATEGORY_LABELS, formatDateFull, formatTime } from '@/lib/utils';
 import { useTrip } from './TripProvider';
 import { bargeInSupported, cleanForSpeech, createRecognizer, recognitionSupported, shouldInterrupt, speak, speechSupported, stopSpeaking, unlockSpeech, userSpeechAfterEcho, watchForVoice, type Recognizer } from '@/lib/voice';
@@ -16,6 +16,7 @@ interface ChatTurn extends GuideMessage {
   checked?: string[]; // places whose hours etc. were looked up live
   added?: Attraction[]; // events Aero saved to the calendar itself
   confirm?: GuideSuggestion[]; // a bigger batch waiting for "Add all"
+  edits?: AeroEdit[]; // events Aero moved or deleted
   failed?: boolean;
 }
 
@@ -27,6 +28,7 @@ export default function GuidePanel({
   onAddSuggestion,
   onEventsAdded,
   onEventRemoved,
+  onEventUpdated,
   onClose,
 }: {
   tripId: string;
@@ -36,6 +38,7 @@ export default function GuidePanel({
   onAddSuggestion: (s: GuideSuggestion) => void;
   onEventsAdded: (events: Attraction[]) => void;
   onEventRemoved: (id: string) => void;
+  onEventUpdated: (event: Attraction) => void;
   onClose: () => void;
 }) {
   const { dates } = useTrip();
@@ -254,6 +257,23 @@ export default function GuidePanel({
     }
   };
 
+  // Put a change Aero made back the way it was.
+  const undoEdit = async (e: AeroEdit) => {
+    const id = e.before.id;
+    try {
+      if (e.kind === 'moved') {
+        await updateAttraction(id, { scheduled_date: e.before.scheduled_date, start_time: e.before.start_time, end_time: e.before.end_time }, null);
+        onEventUpdated(e.before);
+      } else {
+        const restored = await restoreAttraction(e.before);
+        onEventsAdded([restored]);
+      }
+      setUndone((prev) => new Set(prev).add(`edit:${id}`));
+    } catch {
+      setTurns((prev) => [...prev, { role: 'assistant', content: "Couldn't undo that. Try changing it on the calendar instead.", failed: true }]);
+    }
+  };
+
   const confirmAll = async (turnIndex: number, events: GuideSuggestion[]) => {
     setAddingAll(true);
     const result = await addGuideEvents(tripId, events).catch(() => ({ error: "Couldn't add those. Try again." }) as const);
@@ -280,9 +300,15 @@ export default function GuidePanel({
       setTurns((prev) =>
         'error' in result
           ? [...prev, { role: 'assistant', content: result.error, failed: true }]
-          : [...prev, { role: 'assistant', content: result.reply, suggestions: result.suggestions, checked: result.checked, added: result.added, confirm: result.confirm }]
+          : [...prev, { role: 'assistant', content: result.reply, suggestions: result.suggestions, checked: result.checked, added: result.added, confirm: result.confirm, edits: result.edits }]
       );
-      if (!('error' in result) && result.added.length > 0) onEventsAdded(result.added);
+      if (!('error' in result)) {
+        if (result.added.length > 0) onEventsAdded(result.added);
+        for (const e of result.edits) {
+          if (e.kind === 'moved') onEventUpdated(e.after);
+          else onEventRemoved(e.before.id);
+        }
+      }
       const inVoice = modeRef.current === 'voice';
       if ('error' in result) {
         if (inVoice) listenRef.current('voice');
@@ -396,6 +422,30 @@ export default function GuidePanel({
                         )}
                       </li>
                     ))}
+                  </ul>
+                )}
+                {t.edits && t.edits.length > 0 && (
+                  <ul className="mt-2 space-y-1.5">
+                    {t.edits.map((e) => {
+                      const key = `edit:${e.before.id}`;
+                      const gone = undone.has(key);
+                      return (
+                        <li key={key} className="flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs dark:border-amber-900 dark:bg-amber-950/30">
+                          <span className="min-w-0 truncate text-amber-900 dark:text-amber-200">
+                            {e.kind === 'deleted'
+                              ? <>Deleted <strong className="font-semibold">{e.before.name}</strong></>
+                              : <>Moved <strong className="font-semibold">{e.before.name}</strong> to {e.after.scheduled_date ? formatDateFull(e.after.scheduled_date) : 'no day'}{e.after.start_time ? ` · ${formatTime(e.after.start_time)}` : ''}</>}
+                          </span>
+                          {gone ? (
+                            <span className="shrink-0 text-gray-400">Undone</span>
+                          ) : (
+                            <button onClick={() => undoEdit(e)} className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-amber-300 px-2 py-1 font-semibold text-amber-900 hover:bg-amber-100 dark:border-amber-800 dark:text-amber-200 dark:hover:bg-amber-900/40">
+                              <Undo2 size={11} /> Undo
+                            </button>
+                          )}
+                        </li>
+                      );
+                    })}
                   </ul>
                 )}
                 {t.confirm && t.confirm.length > 0 && (

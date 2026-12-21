@@ -186,21 +186,19 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
         heading = (heading + dh * 0.05 + 360) % 360;
         bank = bank * 0.93 + Math.max(-28, Math.min(28, dh * 1.4)) * 0.07;
         planeRot = [-flight.pos[0], -flight.pos[1]];
-        // Zoom: low and close at the cities, climbing between them.
-        let alt = 0;
-        for (let i = 0; i < rp.stops.length - 1; i++) {
-          const s0 = rp.stops[i].u; const s1 = rp.stops[i + 1].u;
-          if (progress >= s0 && progress <= s1 && s1 > s0) { alt = Math.sin(Math.PI * ((progress - s0) / (s1 - s0))); break; }
-        }
-        const zoom = 2.1 - 0.8 * alt;
+        // Zoom: one steady, fairly close level for the whole flight.
+        const zoom = 2.0;
         v.scale += (zoom - v.scale) * 0.04;
         if (progress >= 1) {
           rp.holdUntil ??= performance.now() + 2400;
           if (performance.now() > rp.holdUntil) { replay.current = null; setReplaying(null); v.spinning = !reduce; v.scaleTarget = v.beforeReplay; }
         }
       } else if (v.target) {
-        v.rot = [v.rot[0] + (v.target[0] - v.rot[0]) * 0.05, v.rot[1] + (v.target[1] - v.rot[1]) * 0.05];
-        if (Math.abs(v.target[0] - v.rot[0]) < 0.05 && Math.abs(v.target[1] - v.rot[1]) < 0.05) v.target = null;
+        // Turn the short way round: longitude wraps, so pick the smaller of the two directions.
+        const dx = ((v.target[0] - v.rot[0] + 540) % 360) - 180;
+        const dy = v.target[1] - v.rot[1];
+        v.rot = [v.rot[0] + dx * 0.05, v.rot[1] + dy * 0.05];
+        if (Math.abs(dx) < 0.05 && Math.abs(dy) < 0.05) v.target = null;
       } else if (v.spinning && !v.dragging) {
         v.rot = [v.rot[0] + 0.05, v.rot[1]];
       }

@@ -22,6 +22,7 @@ import { canSeeAttraction } from '@/lib/visibility';
 import type { TripPerson } from '@/app/trips/actions';
 import type { HomeWeather } from '@/app/trips/extras';
 import { DayWeather, HourlyWeather, feelsNote, weatherCodeInfo, weatherKindLabel } from '@/lib/weather';
+import { getReminderLead, setReminderLead as setReminderLeadSaved } from '@/app/actions';
 import { getDayHourly, getTripTravelSegments } from '@/app/trips/extras';
 import { getWordOfDay } from '@/lib/wordOfDay';
 import { TravelSegment, TravelMode } from '@/lib/travel';
@@ -63,7 +64,8 @@ import type { GuideSuggestion } from '@/lib/guide';
 import NotificationsMenu from './NotificationsMenu';
 import FlightPathIcon from './FlightPathIcon';
 import TimeLabels from './TimeLabels';
-import { Pencil, PanelLeftOpen, WifiOff, CalendarDays, ArrowRight, ChevronDown, Clock, Luggage, Camera, Plane, Map as MapIcon } from 'lucide-react';
+import TodayScreen from './TodayScreen';
+import { Pencil, PanelLeftOpen, WifiOff, CalendarDays, ArrowRight, ChevronDown, Clock, Luggage, Camera, Plane, Map as MapIcon, ListChecks } from 'lucide-react';
 
 // Leaflet touches `window`/`document` at import time, so it can only ever
 // load on the client — ssr: false keeps it (and its CSS) out of the server
@@ -469,15 +471,20 @@ export default function CalendarBoard({
   const scrollRef = useRef<HTMLDivElement>(null);
   const [, startTransition] = useTransition();
   const isOnline = useOnlineStatus();
-  const { trip, dates: TRIP_DATES, nextDate, homeShiftMinutes } = useTrip();
+  const { trip, dates: TRIP_DATES, nextDate, homeShiftMinutes, getCitiesForDate } = useTrip();
   // Travel times are first loaded with the page. After that, they're re-read
   // whenever the timed events change, so new or moved events get times too.
+  const [reminderLead, setReminderLead] = useState(30);
+  const [showToday, setShowToday] = useState(false);
   const [liveSegments, setLiveSegments] = useState<Record<string, TravelSegment> | null>(null);
   const segmentsSig = attractions
     .filter((a) => a.scheduled_date && a.start_time)
     .map((a) => `${a.id}|${a.scheduled_date}|${a.start_time}|${a.location ?? ''}`)
     .sort()
     .join(';') + '#' + hotels.map((h) => `${h.id}|${h.location ?? ''}|${h.check_in}|${h.check_out}|${(h.assigned_dates ?? []).join(',')}`).sort().join(';');
+  useEffect(() => {
+    getReminderLead(trip.id).then(setReminderLead).catch(() => {});
+  }, [trip.id]);
   const firstSig = useRef<string | null>(null);
   useEffect(() => {
     if (firstSig.current === null) { firstSig.current = segmentsSig; return; }
@@ -1111,6 +1118,8 @@ export default function CalendarBoard({
                 notifySubscribed={notifySubscribed}
                 onEnableNotifications={enablePushNotifications}
                 onDisableNotifications={disablePushNotifications}
+                leadMinutes={reminderLead}
+                onChangeLead={(m) => { setReminderLead(m); setReminderLeadSaved(trip.id, m).catch(() => setToastMsg("Couldn't save that reminder time.")); }}
               />
             </div>
 
@@ -1169,8 +1178,18 @@ export default function CalendarBoard({
                 {/* Jump to today — only relevant while the trip is actually underway */}
                 {now && TRIP_DATES.includes(now.date) && (
                   <button
+                    onClick={() => setShowToday(true)}
+                    className="sm:hidden flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-300 text-xs font-semibold"
+                    title="What's left today"
+                  >
+                    <ListChecks size={13} />
+                    Today
+                  </button>
+                )}
+                {now && TRIP_DATES.includes(now.date) && (
+                  <button
                     onClick={() => setCurrentPage(pageForDate(TRIP_DATES, now.date, daysPerPage))}
-                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-300 text-xs font-semibold hover:bg-blue-100 dark:hover:bg-blue-900/60 transition-colors"
+                    className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-300 text-xs font-semibold hover:bg-blue-100 dark:hover:bg-blue-900/60 transition-colors"
                     title="Jump to today"
                   >
                     <CalendarDays size={13} />
@@ -1318,6 +1337,20 @@ export default function CalendarBoard({
         />
       )}
 
+      {showToday && now && (
+        <TodayScreen
+          date={now.date}
+          nowMinutes={now.minutes}
+          attractions={attractions}
+          travelSegments={liveSegments ?? travelSegments}
+          travelModes={travelModes}
+          cityName={getCitiesForDate(now.date).map((c) => c.name).join(' + ') || null}
+          onOpen={(a) => { setShowToday(false); setEditingAttraction(a); }}
+          onShowOnCalendar={() => { setShowToday(false); setCurrentPage(pageForDate(TRIP_DATES, now.date, daysPerPage)); }}
+          onClose={() => setShowToday(false)}
+        />
+      )}
+
       <SlideIn open={showPacking} label="Packing list" storageKey="packing" defaultWidth={520} minWidth={440} onSize={onPanelSize}>
         <PackingPanel tripId={trip.id} onClose={() => setShowPacking(false)} />
       </SlideIn>
@@ -1335,6 +1368,7 @@ export default function CalendarBoard({
           onAddSuggestion={setGuideSuggestion}
           onEventsAdded={handleGuideAdded}
           onEventRemoved={(id) => setAttractions((prev) => prev.filter((a) => a.id !== id))}
+          onEventUpdated={handleAttractionUpdated}
           onClose={() => setShowGuide(false)}
         />
       </SlideIn>
