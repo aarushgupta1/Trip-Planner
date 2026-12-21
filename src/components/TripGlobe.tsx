@@ -403,9 +403,9 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
         <ul className="space-y-1">
           {trips.map((t) => (
             <li key={t.id}>
-              <div className="flex items-center gap-1">
-              <button
-                type="button"
+              {/* One highlighted row holds both the trip and its replay button, so moving
+                  between them never counts as leaving the row (and the globe doesn't spin off). */}
+              <div
                 onMouseEnter={(e) => {
                   // Passing over the list while (or just after) spinning the globe by hand
                   // must not yank it away from where the cursor put it.
@@ -413,10 +413,14 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
                   setHoverBoth(t.id); focus(t);
                 }}
                 onMouseLeave={() => { if (replay.current) return; setHoverBoth(null); view.current.spinning = !reduceMotion.current; }}
+                className={['flex items-center gap-1 rounded-lg pr-1.5 transition-colors', hover === t.id ? 'bg-gray-100 dark:bg-gray-800' : 'hover:bg-gray-50 dark:hover:bg-gray-800/60'].join(' ')}
+              >
+              <button
+                type="button"
                 onFocus={() => { setHoverBoth(t.id); focus(t); }}
                 onBlur={() => setHoverBoth(null)}
                 onClick={() => router.push(`/trips/${t.id}`)}
-                className={['flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors', hover === t.id ? 'bg-gray-100 dark:bg-gray-800' : 'hover:bg-gray-50 dark:hover:bg-gray-800/60'].join(' ')}
+                className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left"
               >
                 <span className="h-2.5 w-6 shrink-0 rounded-full" style={{ background: t.color, opacity: t.past ? 0.5 : 1 }} />
                 <span className="min-w-0">
