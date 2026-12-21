@@ -8,7 +8,7 @@ import { Attraction } from '@/lib/types';
 import { GuideMessage, GuideSuggestion } from '@/lib/guide';
 import { CATEGORY_LABELS, formatDateFull, formatTime } from '@/lib/utils';
 import { useTrip } from './TripProvider';
-import { bargeInSupported, cleanForSpeech, createRecognizer, recognitionSupported, shouldInterrupt, speak, speechSupported, stopSpeaking, unlockSpeech, userSpeechAfterEcho, type Recognizer } from '@/lib/voice';
+import { bargeInSupported, cleanForSpeech, createRecognizer, recognitionSupported, shouldInterrupt, speak, speechSupported, stopSpeaking, unlockSpeech, userSpeechAfterEcho, watchForVoice, type Recognizer } from '@/lib/voice';
 
 interface ChatTurn extends GuideMessage {
   suggestions?: GuideSuggestion[];
@@ -59,16 +59,13 @@ export default function GuidePanel({
   // cutting in. 'watching' = Aero is speaking; 'capturing' = you cut in and
   // your sentence is being taken down.
   const [bargeSupported] = useState(() => bargeInSupported());
-  const [bargeOn, setBargeOn] = useState(() => {
-    try { return localStorage.getItem('aero-bargein') !== '0'; } catch { return true; }
-  });
-  const bargeOnRef = useRef(bargeOn);
   const bargeRec = useRef<Recognizer | null>(null);
   const bargeState = useRef<'idle' | 'watching' | 'capturing'>('idle');
   const bargeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bargeText = useRef('');
+  const bargeVad = useRef<(() => void) | null>(null);
   const spokenRef = useRef('');
-  useEffect(() => { inputRef.current = input; bargeOnRef.current = bargeOn; });
+  useEffect(() => { inputRef.current = input; });
   const setMode = (m: Mode) => { modeRef.current = m; setModeState(m); };
   // Stop listening and talking if the panel closes.
   useEffect(() => () => {
@@ -76,6 +73,7 @@ export default function GuidePanel({
     recognizer.current?.abort();
     bargeState.current = 'idle';
     if (bargeTimer.current) clearTimeout(bargeTimer.current);
+    bargeVad.current?.();
     bargeRec.current?.abort();
     stopSpeaking();
   }, []);
@@ -84,6 +82,8 @@ export default function GuidePanel({
     if (bargeTimer.current) clearTimeout(bargeTimer.current);
     bargeTimer.current = null;
     bargeState.current = 'idle';
+    bargeVad.current?.();
+    bargeVad.current = null;
     const r = bargeRec.current;
     bargeRec.current = null;
     r?.abort();
@@ -100,11 +100,21 @@ export default function GuidePanel({
   };
 
   const startBarge = (spoken: string) => {
-    if (!bargeOnRef.current || !bargeSupported || modeRef.current !== 'voice') return;
+    if (!bargeSupported || modeRef.current !== 'voice') return;
     stopBarge();
     spokenRef.current = spoken;
     bargeText.current = '';
     bargeState.current = 'watching';
+    // The microphone's level (with Aero's own voice cancelled out) is the quick
+    // trigger; the recognizer below keeps taking down the words.
+    bargeVad.current = watchForVoice(() => {
+      if (bargeState.current !== 'watching') return;
+      bargeState.current = 'capturing';
+      stopTalking();
+      setListening(true);
+      if (bargeTimer.current) clearTimeout(bargeTimer.current);
+      bargeTimer.current = setTimeout(finishBarge, 6000); // nothing recognised: go back to listening
+    });
     const run = () => {
       if (bargeState.current === 'idle') return;
       const rec = createRecognizer();
@@ -130,10 +140,7 @@ export default function GuidePanel({
         }
       };
       rec.onerror = (e) => {
-        if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
-          stopBarge();
-          setBargeOn(false);
-        }
+        if (e.error === 'not-allowed' || e.error === 'service-not-allowed') stopBarge();
       };
       rec.onend = () => {
         if (bargeRec.current !== rec) return; // stopped on purpose
@@ -144,13 +151,6 @@ export default function GuidePanel({
       try { rec.start(); } catch { bargeState.current = 'idle'; }
     };
     run();
-  };
-
-  const toggleBarge = () => {
-    const next = !bargeOn;
-    setBargeOn(next);
-    try { localStorage.setItem('aero-bargein', next ? '1' : '0'); } catch {}
-    if (!next) stopBarge();
   };
 
   const stopTalking = () => { stopSpeaking(); setSpeaking(false); };
@@ -388,16 +388,6 @@ export default function GuidePanel({
                 </span>
               </span>
               <span className="flex shrink-0 items-center gap-1.5">
-                {bargeSupported && (
-                  <button
-                    onClick={toggleBarge}
-                    aria-pressed={bargeOn}
-                    title={bargeOn ? 'You can talk over Aero to interrupt (tap to turn off)' : 'Turn on talking over Aero to interrupt'}
-                    className={['rounded-lg border px-2 py-1 text-xs font-semibold', bargeOn ? 'border-blue-300 bg-blue-100 text-blue-800 dark:border-blue-700 dark:bg-blue-900/40 dark:text-blue-200' : 'border-gray-200 text-gray-500 dark:border-gray-700 dark:text-gray-400'].join(' ')}
-                  >
-                    Talk over: {bargeOn ? 'on' : 'off'}
-                  </button>
-                )}
                 <button onClick={toggleVoiceMode} className="rounded-lg bg-blue-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-blue-700">End</button>
               </span>
             </div>

@@ -264,7 +264,9 @@ function spokenIndex(spokenText: string) {
 
 // Did you start talking over Aero (as opposed to the mic hearing Aero itself)?
 export function shouldInterrupt(heard: string, spokenText: string): boolean {
-  const words = speechWords(heard);
+  // Only the most recent words count: the transcript keeps everything Aero
+  // said so far, which would otherwise drown out a short interruption.
+  const words = speechWords(heard).slice(-8);
   if (words.length === 0) return false;
   const sp = spokenIndex(spokenText);
   const novel = words.filter((w) => !isSpokenWord(w, sp.set, sp.list));
@@ -302,4 +304,67 @@ export function bargeInSupported(): boolean {
   const ua = navigator.userAgent;
   const iOS = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
   return !iOS;
+}
+
+// True while Aero's cloud voice is actually playing through the page. The
+// browser can cancel that sound out of the microphone signal (echo
+// cancellation); it can't do that for the built-in browser voice.
+export function cloudSpeechPlaying(): boolean {
+  return !!audioEl && !audioEl.paused && !audioEl.ended && audioEl.src.startsWith('blob:');
+}
+
+// Calls `onVoice` once when you start talking while Aero's cloud voice plays.
+// The mic is opened with echo cancellation on, so Aero's own voice is mostly
+// removed and what's left that is loud and sustained is you. Returns a stop
+// function. Fails quietly (the word-matching fallback still works).
+export function watchForVoice(onVoice: () => void): () => void {
+  let stopped = false;
+  let cleanup = () => {};
+  (async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false },
+      });
+      if (stopped) { stream.getTracks().forEach((t) => t.stop()); return; }
+      const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!Ctx) { stream.getTracks().forEach((t) => t.stop()); return; }
+      const ctx = new Ctx();
+      void ctx.resume().catch(() => {});
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 1024;
+      ctx.createMediaStreamSource(stream).connect(analyser);
+      const buf = new Float32Array(analyser.fftSize);
+      let floor = 0.01;
+      let playingSince = 0;
+      const recent: boolean[] = [];
+      const timer = setInterval(() => {
+        if (!cloudSpeechPlaying()) { playingSince = 0; recent.length = 0; return; }
+        const now = performance.now();
+        if (!playingSince) playingSince = now;
+        analyser.getFloatTimeDomainData(buf);
+        let sum = 0;
+        for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+        const rms = Math.sqrt(sum / buf.length);
+        const loud = rms > Math.max(0.03, floor * 3.5);
+        if (!loud) floor = floor * 0.97 + rms * 0.03;
+        recent.push(loud);
+        if (recent.length > 8) recent.shift();
+        // Give the echo canceller a moment to settle, then need sustained sound.
+        if (now - playingSince > 700 && recent.filter(Boolean).length >= 5) {
+          stopped = true;
+          cleanup();
+          onVoice();
+        }
+      }, 50);
+      cleanup = () => {
+        clearInterval(timer);
+        stream.getTracks().forEach((t) => t.stop());
+        void ctx.close().catch(() => {});
+      };
+      if (stopped) cleanup();
+    } catch {
+      /* no mic access or no support: the word-matching fallback still works */
+    }
+  })();
+  return () => { stopped = true; cleanup(); };
 }
