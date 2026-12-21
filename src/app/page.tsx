@@ -133,6 +133,13 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           )}
         </div>
 
+        {/* The globe stays at the top, even while the new-trip form is open. */}
+        {globeTrips.length > 0 && (
+          <div className="mb-8">
+            <TripGlobe trips={globeTrips} />
+          </div>
+        )}
+
         {creating && (
           <div className="ticket ticket-editing ticket-sightseeing mb-8">
             <div className="ticket-paper ticket-paper-editing px-5 py-5 sm:px-6">
@@ -161,7 +168,6 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           </div>
         ) : (
           <div className="space-y-8">
-            {globeTrips.length > 0 && <TripGlobe trips={globeTrips} />}
             {current.length > 0 && (
               <section>
                 <h2 className="mb-3 flex items-center gap-2 font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-blue-600 dark:text-blue-400">
