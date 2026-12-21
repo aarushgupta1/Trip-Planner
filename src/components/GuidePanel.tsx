@@ -355,7 +355,7 @@ export default function GuidePanel({
             {turns.length === 0 && (
               <div>
                 <p className="font-serif text-lg leading-snug text-gray-900 dark:text-gray-100">
-                  Ask Aero anything about this trip.
+                  Ask Aero anything about this trip or to create, move, and delete events
                 </p>
                 {placesEnabled && (
                   <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
