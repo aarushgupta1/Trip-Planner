@@ -21,6 +21,7 @@ import { useTrip } from './TripProvider';
 import { canSeeAttraction } from '@/lib/visibility';
 import type { TripPerson } from '@/app/trips/actions';
 import type { HomeWeather } from '@/app/trips/extras';
+import { toUnit, useTempUnit } from '@/lib/tempUnit';
 import { DayWeather, HourlyWeather, feelsNote, weatherCodeInfo, weatherKindLabel } from '@/lib/weather';
 import { getReminderLead, setReminderLead as setReminderLeadSaved } from '@/app/actions';
 import { getDayHourly, getTripTravelSegments } from '@/app/trips/extras';
@@ -129,6 +130,7 @@ function HourlyCityPicker({ value, options, onChange }: { value: string; options
 // Your start or end city on the first/last day, with its high/low whenever
 // there's a forecast or recording for it.
 function HomeChip({ name, weather, label, arriving = false }: { name: string; weather: DayWeather | null; label: string; arriving?: boolean }) {
+  const unit = useTempUnit();
   const info = weather ? weatherCodeInfo(weather.code) : null;
   return (
     <div className="mt-1 flex flex-col items-center gap-0.5">
@@ -142,12 +144,12 @@ function HomeChip({ name, weather, label, arriving = false }: { name: string; we
       {weather && info && (
         <div className="flex items-center justify-center gap-1 text-[10px] text-gray-500 dark:text-gray-400" title={`${info.label} — ${name} (${weatherKindLabel(weather.kind)})`}>
           <span>{info.icon}</span>
-          <span className="font-medium">{weather.high}°</span>
-          <span className="text-gray-300 dark:text-gray-600">/{weather.low}°</span>
+          <span className="font-medium">{toUnit(weather.high, unit)}°</span>
+          <span className="text-gray-300 dark:text-gray-600">/{toUnit(weather.low, unit)}°</span>
         </div>
       )}
-      {weather && feelsNote(weather) && (
-        <div className="text-[9px] text-gray-400 dark:text-gray-500" title="What the temperature actually feels like, with wind and humidity">({feelsNote(weather)})</div>
+      {weather && feelsNote(weather, unit) && (
+        <div className="text-[9px] text-gray-400 dark:text-gray-500" title="What the temperature actually feels like, with wind and humidity">({feelsNote(weather, unit)})</div>
       )}
     </div>
   );
@@ -173,6 +175,7 @@ function DayHeader({
   isToday: boolean;
 }) {
   const { weekday, monthDay } = formatDate(date);
+  const unit = useTempUnit();
   const [editing, setEditing] = useState(false);
   // On a day spent in more than one place, "Hourly weather" first asks which.
   const [choosingCity, setChoosingCity] = useState(false);
@@ -261,11 +264,11 @@ function DayHeader({
                     >
                       <div className="flex items-center justify-center gap-1">
                         <span>{icon}</span>
-                        <span className="font-medium">{cityWeather.high}°</span>
-                        <span className="text-gray-300 dark:text-gray-600">/{cityWeather.low}°</span>
+                        <span className="font-medium">{toUnit(cityWeather.high, unit)}°</span>
+                        <span className="text-gray-300 dark:text-gray-600">/{toUnit(cityWeather.low, unit)}°</span>
                       </div>
-                      {feelsNote(cityWeather) && (
-                        <div className="text-[9px] text-gray-400 dark:text-gray-500" title="What the temperature actually feels like, with wind and humidity">({feelsNote(cityWeather)})</div>
+                      {feelsNote(cityWeather, unit) && (
+                        <div className="text-[9px] text-gray-400 dark:text-gray-500" title="What the temperature actually feels like, with wind and humidity">({feelsNote(cityWeather, unit)})</div>
                       )}
                     </div>
                   );

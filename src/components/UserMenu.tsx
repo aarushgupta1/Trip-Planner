@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Check, LogOut, Pencil, User } from 'lucide-react';
+import { setTempUnit, useTempUnit } from '@/lib/tempUnit';
 import { getEditorName, setEditorName } from '@/lib/editorName';
 
 // Account button (the blue circle): shows who's signed in, lets you change the
@@ -15,6 +16,7 @@ export default function UserMenu({ displayName, email }: { displayName: string; 
   const [editing, setEditing] = useState(false);
   const [shownName, setShownName] = useState(displayName);
   const ref = useRef<HTMLDivElement>(null);
+  const unit = useTempUnit();
 
   useEffect(() => {
     const fallback = displayName || email.split('@')[0];
@@ -114,6 +116,21 @@ export default function UserMenu({ displayName, email }: { displayName: string; 
             )}
             <p className={['text-xs text-gray-400 dark:text-gray-500 truncate', editing ? 'mt-2.5' : 'mt-0.5'].join(' ')}>{email}</p>
             {editing && <p className="mt-1 text-[10px] leading-snug text-gray-400 dark:text-gray-500">Shown as “last edited by …” on events and lodgings you change.</p>}
+          </div>
+          <div className="flex items-center justify-between px-3.5 py-2 border-b border-gray-100 dark:border-gray-800">
+            <span className="text-sm text-gray-600 dark:text-gray-300">Temperature</span>
+            <div className="flex rounded-lg border border-gray-200 dark:border-gray-700 p-0.5 text-xs font-semibold">
+              {(['F', 'C'] as const).map((u) => (
+                <button
+                  key={u}
+                  onClick={() => setTempUnit(u)}
+                  aria-pressed={unit === u}
+                  className={['rounded-md px-2 py-0.5 transition-colors', unit === u ? 'bg-blue-600 text-white' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800'].join(' ')}
+                >
+                  °{u}
+                </button>
+              ))}
+            </div>
           </div>
           <button
             onClick={handleSignOut}

@@ -36,11 +36,12 @@ interface Reading {
 // "Feels like" is only worth showing when it's noticeably different.
 export const FEELS_LIKE_GAP = 5;
 
-export function feelsNote(w: { high: number; low: number; feelsHigh?: number; feelsLow?: number }): string | null {
+export function feelsNote(w: { high: number; low: number; feelsHigh?: number; feelsLow?: number }, unit: 'F' | 'C' = 'F'): string | null {
   const { feelsHigh, feelsLow } = w;
   if (feelsHigh == null || feelsLow == null) return null;
   if (Math.abs(feelsHigh - w.high) < FEELS_LIKE_GAP && Math.abs(feelsLow - w.low) < FEELS_LIKE_GAP) return null;
-  return `feels ${feelsHigh}°/${feelsLow}°`;
+  const show = (f: number) => (unit === 'C' ? Math.round(((f - 32) * 5) / 9) : f);
+  return `feels ${show(feelsHigh)}°/${show(feelsLow)}°`;
 }
 
 const DAY_MS = 86_400_000;
