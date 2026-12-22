@@ -486,6 +486,8 @@ export default function CalendarBoard({
   const onPanelSize = useCallback((key: string, r: number, b: number) => {
     setDocks((d) => (d[key]?.r === r && d[key]?.b === b ? d : { ...d, [key]: { r, b } }));
   }, []);
+  // The lodgings sheet is phone-only, so it never takes room from the right.
+  const onSheetSize = useCallback((key: string, _r: number, b: number) => onPanelSize(key, 0, b), [onPanelSize]);
   const dockRight = Math.max(0, ...Object.values(docks).map((d) => d.r));
   const dockBottom = Math.max(0, ...Object.values(docks).map((d) => d.b));
   const dockRightRef = useRef(0);
@@ -1044,19 +1046,9 @@ export default function CalendarBoard({
         onDragEnd={handleDragEnd}
       >
         <div className="flex h-full overflow-hidden bg-white dark:bg-gray-900 relative">
-          {/* Backdrop for mobile sidebar */}
-          {sidebarOpen && (
-            <div
-              className="sm:hidden absolute inset-0 z-40 bg-black/45"
-              onClick={() => setSidebarOpen(false)}
-            />
-          )}
-
-          {/* Sidebar: always visible on sm+, overlay on mobile */}
-          <div className={[
-            'z-50 sm:z-auto h-full sm:static absolute top-0 left-0 transition-transform duration-200',
-            sidebarOpen ? 'translate-x-0' : '-translate-x-full sm:translate-x-0',
-          ].join(' ')}>
+          {/* Sidebar: a fixed column on wider screens. On phones the same content
+              opens as a bottom sheet instead (below), like Aero and Photos. */}
+          <div className="hidden sm:block h-full">
             <HotelsSidebar
               hotels={hotels}
               tripId={trip.id}
@@ -1066,7 +1058,6 @@ export default function CalendarBoard({
               onOpenEvent={(a) => { if (a.scheduled_date) setCurrentPage(pageForDate(TRIP_DATES, a.scheduled_date, daysPerPage)); setEditingAttraction(a); setSidebarOpen(false); }}
               onAddHotel={() => { setHotelModalState({ mode: 'add' }); setSidebarOpen(false); }}
               onHotelClick={(hotel) => { setHotelModalState({ mode: 'edit', hotel }); setSidebarOpen(false); }}
-              onClose={() => setSidebarOpen(false)}
               readOnly={false}
             />
           </div>
@@ -1374,6 +1365,24 @@ export default function CalendarBoard({
       )}
 
 
+
+      <div className="sm:hidden">
+        <SlideIn open={sidebarOpen} label="Lodgings and documents" storageKey="lodging" defaultWidth={320} minWidth={280} onSize={onSheetSize}>
+            <HotelsSidebar
+              sheet
+              hotels={hotels}
+              tripId={trip.id}
+              attractions={attractions}
+              canUpload={isOnline}
+              onTicketAdded={(id, url) => setAttractions((prev) => prev.map((a) => (a.id === id ? { ...a, ticket_urls: [...(a.ticket_urls ?? []), url] } : a)))}
+              onOpenEvent={(a) => { if (a.scheduled_date) setCurrentPage(pageForDate(TRIP_DATES, a.scheduled_date, daysPerPage)); setEditingAttraction(a); setSidebarOpen(false); }}
+              onAddHotel={() => { setHotelModalState({ mode: 'add' }); setSidebarOpen(false); }}
+              onHotelClick={(hotel) => { setHotelModalState({ mode: 'edit', hotel }); setSidebarOpen(false); }}
+              onClose={() => setSidebarOpen(false)}
+              readOnly={false}
+            />
+        </SlideIn>
+      </div>
 
       <SlideIn open={showMemories} label="Photos" storageKey="memories" defaultWidth={460} minWidth={360} onSize={onPanelSize}>
         <MemoriesPanel tripId={trip.id} onClose={() => setShowMemories(false)} />

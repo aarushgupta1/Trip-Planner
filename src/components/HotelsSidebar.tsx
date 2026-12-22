@@ -18,6 +18,7 @@ interface HotelsSidebarProps {
   onAddHotel: () => void;
   onHotelClick: (hotel: Hotel) => void;
   onClose?: () => void;
+  sheet?: boolean; // shown inside a phone bottom sheet
   readOnly?: boolean;
 }
 
@@ -31,6 +32,7 @@ export default function HotelsSidebar({
   onAddHotel,
   onHotelClick,
   onClose,
+  sheet = false,
   readOnly = false,
 }: HotelsSidebarProps) {
   const [docsOpen, setDocsOpen] = useState(true);
@@ -86,10 +88,10 @@ export default function HotelsSidebar({
   };
 
   return (
-    <div className="w-60 max-sm:w-[85vw] max-sm:max-w-80 border-r border-gray-200 dark:border-gray-800 flex flex-col bg-white dark:bg-gray-900 shrink-0 h-full max-sm:shadow-2xl">
+    <div className={['flex flex-col bg-white dark:bg-gray-900 h-full', sheet ? 'w-full min-h-0 flex-1' : 'w-60 border-r border-gray-200 dark:border-gray-800 shrink-0'].join(' ')}>
       {/* Phones: a clear title bar with a close button, always at the top. */}
-      {onClose && (
-        <div className="sm:hidden flex items-center justify-between border-b border-gray-200 dark:border-gray-800 px-4 py-2.5 shrink-0">
+      {sheet && onClose && (
+        <div className="flex items-center justify-between border-b border-gray-200 dark:border-gray-800 px-4 py-2.5 shrink-0">
           <span className="text-sm font-bold text-gray-900 dark:text-gray-100">Lodgings &amp; documents</span>
           <button
             onClick={onClose}
@@ -100,7 +102,7 @@ export default function HotelsSidebar({
           </button>
         </div>
       )}
-      <div className="flex min-h-0 flex-1 flex-col max-sm:overflow-y-auto">
+      <div className={['flex min-h-0 flex-1 flex-col', sheet ? 'overflow-y-auto' : ''].join(' ')}>
       <div className="border-b border-gray-200 dark:border-gray-800 shrink-0">
         <button
           onClick={() => setDocsOpen((o) => !o)}
@@ -218,7 +220,7 @@ export default function HotelsSidebar({
         )}
       </div>
 
-      <div className="flex-1 p-3 pb-24 flex flex-col gap-2 sm:overflow-y-auto">
+      <div className={['flex-1 p-3 flex flex-col gap-2', sheet ? 'pb-6' : 'pb-24 overflow-y-auto'].join(' ')}>
         {hotels.length === 0 ? (
           <div className="flex flex-col items-center justify-center flex-1 text-center text-gray-300 dark:text-gray-700 py-10 gap-2">
             <BedDouble size={28} strokeWidth={1.5} />
