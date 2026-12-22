@@ -367,7 +367,7 @@ export default function GuidePanel({
                     Aero’s chat isn’t switched on for this app yet.
                   </p>
                 )}
-                <div className="mt-4 flex flex-wrap gap-2">
+                <div className="mt-4 flex flex-wrap gap-2 max-sm:hidden">
                   {starters.map((s) => (
                     <button
                       key={s}
