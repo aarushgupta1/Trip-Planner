@@ -1,12 +1,6 @@
 'use client';
 
 import {
-  addPackingItem,
-  setItemShared,
-  setPacked,
-  deletePackingItem,
-} from '@/app/packing/actions';
-import {
   createAttractionObject,
   updateAttraction,
   deleteAttraction,
@@ -35,14 +29,6 @@ const tolerant =
       throw e;
     }
   };
-const tolerantResult =
-  <A extends unknown[]>(fn: (...a: A) => Promise<unknown>) =>
-  async (...a: A) => {
-    const r = await tolerant(fn)(...a);
-    if (r && typeof r === 'object' && 'error' in r && alreadyDone((r as { error: unknown }).error)) return;
-    return r;
-  };
-
 const executors: Executors = {
   createAttraction: tolerant(createAttractionObject),
   updateAttraction: updateAttraction as never,
@@ -53,10 +39,6 @@ const executors: Executors = {
   updateHotel: updateHotel as never,
   deleteHotel: tolerant(deleteHotel),
   restoreHotel: tolerant(restoreHotel),
-  addPackingItem: tolerantResult(addPackingItem),
-  setPacked,
-  setItemShared,
-  deletePackingItem,
   addPhoto: tolerant((job: PhotoJob) => uploadPhotoNow(job)),
 };
 
@@ -152,26 +134,6 @@ export function deleteHotelOffline(tripId: string, row: Hotel): Promise<Hotel> {
 export function restoreHotelOffline(tripId: string, row: Hotel): Promise<Hotel> {
   return runOrQueue(tripId, 'restoreHotel', [row], () => restoreHotel(row), () => row);
 }
-
-type PackResult = Awaited<ReturnType<typeof addPackingItem>>;
-export function addPackingItemOffline(tripId: string, name: string, shared: boolean): Promise<PackResult> {
-  const id = newId();
-  return runOrQueue(
-    tripId,
-    'addPackingItem',
-    [tripId, name, shared, id],
-    () => addPackingItem(tripId, name, shared, id),
-    () => ({ ok: true, item: { id, name: name.trim(), shared, mine: true, packed: false, addedBy: null } }) as PackResult,
-  );
-}
-type Ok = { ok: true } | { error: string };
-const okLocal = () => ({ ok: true }) as Ok;
-export const setPackedOffline = (tripId: string, id: string, packed: boolean) =>
-  runOrQueue<Ok>(tripId, 'setPacked', [id, packed], () => setPacked(id, packed) as Promise<Ok>, okLocal);
-export const setItemSharedOffline = (tripId: string, id: string, shared: boolean) =>
-  runOrQueue<Ok>(tripId, 'setItemShared', [id, shared], () => setItemShared(id, shared) as Promise<Ok>, okLocal);
-export const deletePackingItemOffline = (tripId: string, id: string) =>
-  runOrQueue<Ok>(tripId, 'deletePackingItem', [id], () => deletePackingItem(id) as Promise<Ok>, okLocal);
 
 // Photos wait on this device (the shrunk files are kept with the queued change)
 // and upload when there's a connection.

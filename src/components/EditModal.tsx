@@ -8,6 +8,7 @@ import { removeTicketUrl } from '@/app/actions';
 import { updateAttractionOffline, deleteAttractionOffline } from '@/lib/offline/client';
 import { changedFields } from '@/lib/offline/engine';
 import { getEditorName } from '@/lib/editorName';
+import { useTicketLinks } from '@/lib/useTicketLinks';
 import { TICKET_IMAGE_EXTENSION_RE, ticketFilename, uploadTicketFile } from '@/lib/tickets';
 import { isTicketFileTooLarge, MAX_TICKET_FILE_SIZE_LABEL } from '@/lib/ticketLimits';
 import { findTimeConflict } from '@/lib/timeUtils';
@@ -57,6 +58,7 @@ export default function EditModal({ people, currentUserId, attraction, allAttrac
   const [conflictError, setConflictError] = useState<string | null>(null);
   const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
   const [tickets, setTickets] = useState(attraction.ticket_urls ?? []);
+  const linkFor = useTicketLinks(tickets);
   const [uploadingTicket, setUploadingTicket] = useState(false);
   const [ticketError, setTicketError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -524,11 +526,11 @@ export default function EditModal({ people, currentUserId, attraction, allAttrac
                     key={url}
                     className="flex items-center gap-2 px-2.5 py-2 border border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-gray-800"
                   >
-                    <a href={url} target="_blank" rel="noopener noreferrer" className="shrink-0">
+                    <a href={linkFor(url)} target="_blank" rel="noopener noreferrer" className="shrink-0">
                       {isImage ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
-                          src={url}
+                          src={linkFor(url)}
                           alt={filename}
                           className="w-9 h-9 rounded-lg object-cover border border-gray-200 dark:border-gray-700"
                         />
@@ -539,7 +541,7 @@ export default function EditModal({ people, currentUserId, attraction, allAttrac
                       )}
                     </a>
                     <a
-                      href={url}
+                      href={linkFor(url)}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="flex-1 min-w-0 truncate text-xs text-blue-600 dark:text-blue-400 hover:underline"

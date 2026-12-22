@@ -1,11 +1,5 @@
 // Bump this string whenever you deploy significant changes so old caches are cleared.
-const CACHE_NAME = 'trip-planner-v6';
-
-// Map tiles you've already looked at, so those areas still show with no
-// signal. Filled only as you browse the map (OpenStreetMap's rules forbid
-// bulk-downloading tiles), and capped so it can't grow without limit.
-const TILE_CACHE = 'trip-planner-tiles-v1';
-const MAX_TILES = 600;
+const CACHE_NAME = 'trip-planner-v7';
 
 // The app shell — precached on install so the calendar is viewable offline
 // even on a fresh device that's never loaded it before (as long as install
@@ -29,7 +23,7 @@ self.addEventListener('activate', (event) => {
     caches
       .keys()
       .then((keys) =>
-        Promise.all(keys.filter((k) => k !== CACHE_NAME && k !== TILE_CACHE).map((k) => caches.delete(k)))
+        Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
       )
   );
   self.clients.claim();
@@ -71,23 +65,21 @@ self.addEventListener('notificationclick', (event) => {
   );
 });
 
-function tileFirst(request) {
-  return caches.open(TILE_CACHE).then((cache) =>
-    cache.match(request).then(
-      (cached) =>
-        cached ||
-        fetch(request).then((response) => {
-          if (response.ok) {
-            cache.put(request, response.clone()).then(() =>
-              cache.keys().then((keys) => {
-                // Oldest-first eviction once over the cap.
-                if (keys.length > MAX_TILES) return Promise.all(keys.slice(0, keys.length - MAX_TILES).map((k) => cache.delete(k)));
-              })
-            );
-          }
-          return response;
-        })
-    )
+// Files in Supabase Storage. Private files come with a link that changes every
+// time (a token in the query), so they're saved and looked up by their path
+// alone: that's what lets a ticket open offline later.
+function storageFirst(request, url) {
+  const key = new Request(url.origin + url.pathname);
+  return caches.match(key).then(
+    (cached) =>
+      cached ||
+      fetch(request).then((response) => {
+        if (response.ok) {
+          const clone = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(key, clone));
+        }
+        return response;
+      })
   );
 }
 
@@ -120,12 +112,7 @@ self.addEventListener('fetch', (event) => {
   const isSupabaseStorageObject = url.hostname.includes('supabase.co') && url.pathname.startsWith('/storage/v1/object/');
   if (url.hostname.includes('supabase.co') && !isSupabaseStorageObject) return;
   if (isSupabaseStorageObject) {
-    event.respondWith(cacheFirst(request));
-    return;
-  }
-
-  if (/^[a-c]\.tile\.openstreetmap\.org$/.test(url.hostname)) {
-    event.respondWith(tileFirst(request));
+    event.respondWith(storageFirst(request, url));
     return;
   }
 

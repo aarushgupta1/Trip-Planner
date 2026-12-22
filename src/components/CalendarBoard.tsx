@@ -11,7 +11,7 @@ import {
   MouseSensor,
   TouchSensor,
 } from '@dnd-kit/core';
-import { useState, useTransition, useEffect, useRef, useMemo, useCallback } from 'react';
+import { useState, useTransition, useEffect, useRef, useMemo, useCallback, useLayoutEffect } from 'react';
 import { Attraction, DayNote, Hotel } from '@/lib/types';
 import { formatDate, timeAgo, formatTimeInZone, dayLodgingEnds } from '@/lib/utils';
 import { getEditorName } from '@/lib/editorName';
@@ -20,6 +20,8 @@ import { useTrip } from './TripProvider';
 import { canSeeAttraction } from '@/lib/visibility';
 import type { TripPerson } from '@/app/trips/actions';
 import type { HomeWeather } from '@/app/trips/extras';
+import { useTravelPad } from '@/lib/useTravelPad';
+import { MAX_PAD_CHARS } from '@/lib/pad';
 import { setTempUnit, toUnit, useTempUnit } from '@/lib/tempUnit';
 import { DayWeather, HourlyWeather, feelsNote, weatherCodeInfo, weatherKindLabel } from '@/lib/weather';
 import { getDayHourly, getTripTravelSegments } from '@/app/trips/extras';
@@ -45,8 +47,7 @@ import { useOfflineTrip } from '@/lib/offline/useOfflineTrip';
 import SyncStatus from '@/components/SyncStatus';
 import { getNowInZone } from '@/lib/tripTime';
 import { useNowInZone } from '@/lib/tripClock';
-import { usePushNotifications } from '@/lib/pushNotifications';
-import { updateAttractionOffline, upsertDayNoteOffline, restoreAttractionOffline, restoreHotelOffline } from '@/lib/offline/client';
+import { updateAttractionOffline, restoreAttractionOffline, restoreHotelOffline } from '@/lib/offline/client';
 import DayColumn from './DayColumn';
 import HotelsSidebar from './HotelsSidebar';
 import HotelModal from './HotelModal';
@@ -59,11 +60,10 @@ import MemoriesPanel from './MemoriesPanel';
 import { getUnseenPhotoCount, markPhotosSeen } from '@/app/photos/actions';
 import SlideIn from './SlideIn';
 import type { GuideSuggestion } from '@/lib/guide';
-import NotificationsMenu from './NotificationsMenu';
 import FlightPathIcon from './FlightPathIcon';
 import TimeLabels from './TimeLabels';
 import TodayScreen from './TodayScreen';
-import { X, Pencil, PanelLeftOpen, WifiOff, CalendarDays, ArrowRight, ChevronDown, Clock, Luggage, Camera, Plane, ListChecks } from 'lucide-react';
+import { X, Pencil, PanelLeftOpen, WifiOff, CalendarDays, ArrowRight, ChevronDown, Clock, Camera, Plane, ListChecks } from 'lucide-react';
 
 // Leaflet touches `window`/`document` at import time, so it can only ever
 // load on the client — ssr: false keeps it (and its CSS) out of the server
@@ -125,6 +125,9 @@ function HourlyCityPicker({ value, options, onChange }: { value: string; options
 
 // Your start or end city on the first/last day, with its high/low whenever
 // there's a forecast or recording for it.
+// A change arriving through Realtime.
+type RealtimeChange = { new: Record<string, unknown>; old: Record<string, unknown> };
+
 // °F / °C, remembered on this device.
 function TempToggle() {
   const unit = useTempUnit();
@@ -144,42 +147,57 @@ function TempToggle() {
   );
 }
 
-const TRIP_PAD_KEY = '0001-01-01';
-
-// One notepad for the whole trip, pinned bottom right. On wider screens it opens
-// as a small card; on phones as a bottom sheet, like Photos and Aero.
-function TravelPad({ value, onChange, onCommit, right, bottom, onSize, otherPanelOpen }: { otherPanelOpen: boolean; value: string; onChange: (v: string) => void; onCommit: (v: string) => void; right: number; bottom: number; onSize: (key: string, right: number, bottom: number) => void }) {
+// One notepad for the whole trip, pinned bottom right, edited live by everyone.
+// On wider screens it opens as a small card; on phones as a bottom sheet, like
+// Photos and Aero.
+function TravelPad({ tripId, right, bottom, onSize, otherPanelOpen }: { tripId: string; right: number; bottom: number; onSize: (key: string, right: number, bottom: number) => void; otherPanelOpen: boolean }) {
   const [open, setOpen] = useState(false);
-  // What's in the box while you type. Other people's edits arrive through `value`
-  // and replace it, except while your cursor is in the box (so it never jumps).
-  const [draft, setDraft] = useState(value);
-  const focused = useRef(false);
-  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pad = useTravelPad(tripId);
+  const boxRef = useRef<HTMLTextAreaElement | null>(null);
+  // Edits save as you type; Done sends any last bit right away and closes the pad.
+  const save = () => { pad.saveNow(); setOpen(false); };
+  const { setSelectionReader, takeSelection } = pad;
   useEffect(() => {
+    setSelectionReader(() => {
+      const el = boxRef.current;
+      return el && document.activeElement === el ? { start: el.selectionStart, end: el.selectionEnd } : null;
+    });
+  }, [setSelectionReader]);
+  // After someone else's edit, put your cursor back where it was.
+  useLayoutEffect(() => {
+    const sel = takeSelection();
+    const el = boxRef.current;
+    if (sel && el && document.activeElement === el) el.setSelectionRange(sel.start, sel.end);
+  }, [pad.text, takeSelection]);
+  // The blue dot: someone else has changed the pad since you last had it open.
+  // What you last saw is remembered on this device.
+  const seenKey = `trip-pad-seen:${tripId}`;
+  const [seen, setSeen] = useState<string | null>(() => {
+    try { return typeof window === 'undefined' ? null : localStorage.getItem(seenKey); } catch { return null; }
+  });
+  useEffect(() => {
+    // Open (or first ever load): whatever is there now counts as seen.
+    if (!pad.ready || (!open && seen !== null)) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (!focused.current) setDraft(value);
-  }, [value]);
-  const type = (v: string) => {
-    setDraft(v);
-    onChange(v);
-    if (saveTimer.current) clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(() => onCommit(v), 700); // saved as you go, so others see it
-  };
+    setSeen(pad.text);
+    try { localStorage.setItem(seenKey, pad.text); } catch { /* ignore */ }
+  }, [open, pad.ready, pad.text, seen, seenKey]);
+  const hasNew = pad.ready && !open && seen !== null && pad.text !== seen;
+
   // Opening Aero, Photos or Lodgings tucks the pad away so sheets never stack.
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (otherPanelOpen) setOpen(false);
   }, [otherPanelOpen]);
-  const close = () => { if (saveTimer.current) clearTimeout(saveTimer.current); onCommit(draft); setOpen(false); };
   const box = (autoFocus: boolean) => (
     <textarea
+      ref={boxRef}
       autoFocus={autoFocus}
-      value={draft}
-      onChange={(e) => type(e.target.value)}
-      onFocus={() => { focused.current = true; }}
-      onBlur={(e) => { focused.current = false; if (saveTimer.current) clearTimeout(saveTimer.current); onCommit(e.target.value); }}
+      value={pad.text}
+      onChange={(e) => pad.change(e.target.value)}
+      maxLength={MAX_PAD_CHARS}
       rows={8}
-      placeholder="Notes for the whole trip…"
+      placeholder={pad.ready ? 'Notes for the whole trip…' : 'Loading…'}
       // 16px on phones keeps iOS from zooming the page when you tap in.
       className="w-full resize-none rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-2 text-xs max-sm:text-base leading-relaxed text-gray-700 outline-none placeholder:text-xs focus:ring-2 focus:ring-blue-500 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 max-sm:h-full max-sm:min-h-0"
     />
@@ -191,29 +209,29 @@ function TravelPad({ value, onChange, onCommit, right, bottom, onSize, otherPane
           <div className="max-sm:hidden w-72 rounded-2xl border border-gray-200 bg-white p-3 shadow-xl dark:border-gray-700 dark:bg-gray-900">
             <div className="mb-1.5 flex items-center justify-between">
               <span className="text-xs font-semibold text-gray-700 dark:text-gray-200">Travelpad</span>
-              <button onClick={close} aria-label="Close travelpad" className="rounded p-0.5 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"><X size={14} /></button>
+              <button onClick={save} className="rounded-lg bg-blue-600 px-3 py-1 text-xs font-semibold text-white hover:bg-blue-700">Done</button>
             </div>
             {box(true)}
           </div>
         )}
         <button
-          onClick={() => (open ? close() : setOpen(true))}
+          onClick={() => setOpen((o) => !o)}
           aria-expanded={open}
           className="flex items-center gap-1.5 rounded-full border border-gray-200 bg-white px-3.5 py-2 text-xs font-semibold text-gray-600 shadow-md transition-transform hover:scale-105 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300"
-          title="Trip notes"
+          title={hasNew ? "Someone updated the trip notes" : "Trip notes, shared with everyone on the trip"}
         >
           <Pencil size={12} />
           Travelpad
-          {draft.trim() && <span className="h-1.5 w-1.5 rounded-full bg-blue-600" aria-hidden />}
+          {hasNew && <span className="h-2 w-2 rounded-full bg-blue-600" role="status" aria-label="New changes" />}
         </button>
       </div>
       <div className="sm:hidden">
         <SlideIn open={open} label="Travelpad" storageKey="travelpad" defaultWidth={320} minWidth={280} onSize={onSize}>
           <div className="flex items-center justify-between border-b border-gray-100 px-4 py-3 dark:border-gray-800">
             <h2 className="text-sm font-bold text-gray-900 dark:text-gray-100">Travelpad</h2>
-            <button onClick={close} aria-label="Close travelpad" className="rounded-lg p-1 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"><X size={18} /></button>
+            <button onClick={save} className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700">Done</button>
           </div>
-          <div className="min-h-0 flex-1 p-3">{box(false)}</div>
+          <div className="min-h-0 flex-1 p-3">{open && box(false)}</div>
         </SlideIn>
       </div>
     </>
@@ -572,12 +590,6 @@ export default function CalendarBoard({
   // later window resizes fall back to the normal reset-to-page-0 behavior
   // instead of yanking the user back to today every time they resize.
   const hasJumpedToToday = useRef(false);
-  const {
-    permission: notifyPermission,
-    subscribed: notifySubscribed,
-    enable: enablePushNotifications,
-    disable: disablePushNotifications,
-  } = usePushNotifications();
 
   useEffect(() => {
     try { setTravelModes(JSON.parse(localStorage.getItem('vienna-travel-modes') ?? '{}')); } catch {}
@@ -678,13 +690,13 @@ export default function CalendarBoard({
 
     const channel = client
       .channel(`attractions-realtime-${trip.id}`)
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'attractions', filter: `trip_id=eq.${trip.id}` }, (payload: any) => {
-        const row = payload.new as Attraction;
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'attractions', filter: `trip_id=eq.${trip.id}` }, (payload: RealtimeChange) => {
+        const row = payload.new as unknown as Attraction;
         if (!canSeeAttraction(row, currentUserId)) return;
         setAttractions((prev) => prev.find((a) => a.id === row.id) ? prev : [...prev, row]);
       })
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'attractions', filter: `trip_id=eq.${trip.id}` }, (payload: any) => {
-        const row = payload.new as Attraction;
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'attractions', filter: `trip_id=eq.${trip.id}` }, (payload: RealtimeChange) => {
+        const row = payload.new as unknown as Attraction;
         // Someone narrowed who can see it and that no longer includes you.
         if (!canSeeAttraction(row, currentUserId)) {
           setAttractions((prev) => prev.filter((a) => a.id !== row.id));
@@ -692,7 +704,7 @@ export default function CalendarBoard({
         }
         setAttractions((prev) => prev.some((a) => a.id === row.id) ? prev.map((a) => a.id === row.id ? row : a) : [...prev, row]);
       })
-      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'attractions' }, (payload: any) => {
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'attractions' }, (payload: RealtimeChange) => {
         const id = (payload.old as { id: string }).id;
         setAttractions((prev) => prev.filter((a) => a.id !== id));
       })
@@ -706,8 +718,8 @@ export default function CalendarBoard({
     const client = getSupabaseClient();
     if (!client) return;
 
-    const upsertNote = (payload: any) => {
-      const row = payload.new as DayNote;
+    const upsertNote = (payload: RealtimeChange) => {
+      const row = payload.new as unknown as DayNote;
       setDayNotes((prev) => ({ ...prev, [row.date]: row.note }));
     };
 
@@ -715,7 +727,7 @@ export default function CalendarBoard({
       .channel(`day-notes-realtime-${trip.id}`)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'day_notes', filter: `trip_id=eq.${trip.id}` }, upsertNote)
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'day_notes', filter: `trip_id=eq.${trip.id}` }, upsertNote)
-      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'day_notes' }, (payload: any) => {
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'day_notes' }, (payload: RealtimeChange) => {
         const date = (payload.old as { date: string }).date;
         setDayNotes((prev) => {
           const next = { ...prev };
@@ -735,15 +747,15 @@ export default function CalendarBoard({
 
     const channel = client
       .channel(`hotels-realtime-${trip.id}`)
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'hotels', filter: `trip_id=eq.${trip.id}` }, (payload: any) => {
-        const row = payload.new as Hotel;
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'hotels', filter: `trip_id=eq.${trip.id}` }, (payload: RealtimeChange) => {
+        const row = payload.new as unknown as Hotel;
         setHotels((prev) => prev.find((h) => h.id === row.id) ? prev : [...prev, row]);
       })
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'hotels', filter: `trip_id=eq.${trip.id}` }, (payload: any) => {
-        const row = payload.new as Hotel;
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'hotels', filter: `trip_id=eq.${trip.id}` }, (payload: RealtimeChange) => {
+        const row = payload.new as unknown as Hotel;
         setHotels((prev) => prev.map((h) => h.id === row.id ? row : h));
       })
-      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'hotels' }, (payload: any) => {
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'hotels' }, (payload: RealtimeChange) => {
         const id = (payload.old as { id: string }).id;
         setHotels((prev) => prev.filter((h) => h.id !== id));
       })
@@ -770,25 +782,6 @@ export default function CalendarBoard({
       setPendingDeletes((prev) => prev.filter((p) => p.id !== deleted.id));
     }, UNDO_WINDOW_MS);
     setPendingDeletes((prev) => [...prev, { id: deleted.id, kind: 'hotel', name: deleted.name, data: deleted, timeoutId }]);
-  };
-
-  // One travelpad for the whole trip, stored as a note under a fixed date key.
-  // Notes written on individual days before are shown here too until the pad is edited.
-  const legacyPad = Object.entries(dayNotes)
-    .filter(([d, n]) => d !== TRIP_PAD_KEY && n.trim())
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([d, n]) => `${formatDate(d).monthDay}: ${n.trim()}`)
-    .join('\n');
-  const padText = dayNotes[TRIP_PAD_KEY] ?? legacyPad;
-  const updatePad = (text: string) => setDayNotes((prev) => ({ ...prev, [TRIP_PAD_KEY]: text }));
-  const commitPad = (text: string) => {
-    startTransition(async () => {
-      try {
-        await upsertDayNoteOffline(trip.id, TRIP_PAD_KEY, text, getEditorName());
-      } catch {
-        setToastMsg("Couldn't save your travelpad — check your connection and try again.");
-      }
-    });
   };
 
   // Same button turns hourly weather on for a day and off again.
@@ -1115,7 +1108,7 @@ export default function CalendarBoard({
               </div>
               <SyncStatus sync={sync} isOnline={isOnline} />
             </div>
-            <TravelPad value={padText} onChange={updatePad} onCommit={commitPad} right={20 + dockRight} bottom={40 + dockBottom} onSize={onSheetSize} otherPanelOpen={showGuide || showMemories || sidebarOpen} />
+            <TravelPad tripId={trip.id} right={20 + dockRight} bottom={40 + dockBottom} onSize={onSheetSize} otherPanelOpen={showGuide || showMemories || sidebarOpen} />
             {!isOnline && (
               <div className="flex items-center justify-center gap-2 bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200 dark:border-amber-800 px-3 py-1.5 text-amber-800 dark:text-amber-300 text-xs shrink-0">
                 <WifiOff size={13} className="shrink-0" />
@@ -1131,7 +1124,7 @@ export default function CalendarBoard({
                 pin instead of a global switch, since the two timezones
                 represent permanently different things, not a preference to
                 flip back and forth. */}
-            <div className="flex items-center justify-between gap-2 bg-gray-50 dark:bg-gray-950/40 border-b border-gray-100 dark:border-gray-800 px-2 py-1 shrink-0">
+            {nextEvent && <div className="flex items-center justify-between gap-2 bg-gray-50 dark:bg-gray-950/40 border-b border-gray-100 dark:border-gray-800 px-2 py-1 shrink-0">
               {/* "Up next" — the very next timed event from now, so you can
                   tell what's coming without paging through the calendar.
                   Clicking it jumps straight to that event. Hidden once
@@ -1159,15 +1152,7 @@ export default function CalendarBoard({
                   </button>
                 </div>
               )}
-
-              {/* Event alerts bell — on the opposite side of the toolbar from search. */}
-              <NotificationsMenu
-                notifyPermission={notifyPermission}
-                notifySubscribed={notifySubscribed}
-                onEnableNotifications={enablePushNotifications}
-                onDisableNotifications={disablePushNotifications}
-              />
-            </div>
+            </div>}
 
             {/* Main nav strip — sidebar toggle, day navigation, add event, jump to today */}
             <div className="flex items-center bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 px-2 py-1.5 shrink-0">

@@ -107,18 +107,19 @@ do $$ begin
 exception when duplicate_object then null; -- already added — fine on a re-run
 end $$;
 
--- Storage bucket for uploaded ticket files (images/PDFs), public read like
--- the rest of this no-auth family app.
+-- Storage bucket for uploaded ticket files (images/PDFs). Private: files are
+-- only readable by people on the trip, through short-lived signed links. The
+-- member-only access rules are defined near the end of this file (they need
+-- is_trip_member, which is created further down).
 insert into storage.buckets (id, name, public)
-values ('tickets', 'tickets', true)
+values ('tickets', 'tickets', false)
 on conflict (id) do nothing;
+update storage.buckets set public = false where id = 'tickets';
 
+-- The old rules let anyone read, add and remove ticket files.
 drop policy if exists "public_read_tickets" on storage.objects;
 drop policy if exists "public_insert_tickets" on storage.objects;
 drop policy if exists "public_delete_tickets" on storage.objects;
-create policy "public_read_tickets" on storage.objects for select using (bucket_id = 'tickets');
-create policy "public_insert_tickets" on storage.objects for insert with check (bucket_id = 'tickets');
-create policy "public_delete_tickets" on storage.objects for delete using (bucket_id = 'tickets');
 
 -- The logistics pinboard (flights/accommodation/transport/documents/contacts/
 -- budget pins) was removed in favor of the calendar's own "flights" category
@@ -992,3 +993,54 @@ create policy "member_all" on trip_documents for all to authenticated
   with check (public.is_trip_member(trip_id));
 grant select, insert, update, delete on trip_documents to authenticated;
 grant all on trip_documents to service_role;
+
+-- The shared Travelpad. Edits are stored as small append-only updates (Yjs, a
+-- conflict-free merge format), so two people typing at once both keep their
+-- words. Each update is its own row, so saving never overwrites anyone else's.
+create table if not exists trip_pad_updates (
+  id bigint generated always as identity primary key,
+  trip_id uuid not null references trips(id) on delete cascade,
+  update_b64 text not null,
+  kind text not null default 'edit',
+  created_at timestamptz not null default now()
+);
+create index if not exists trip_pad_updates_trip on trip_pad_updates (trip_id, id);
+-- The very first content (carried over from the old notes) is written once per trip.
+create unique index if not exists trip_pad_seed_once on trip_pad_updates (trip_id) where kind = 'seed';
+alter table trip_pad_updates enable row level security;
+drop policy if exists "member_all" on trip_pad_updates;
+create policy "member_all" on trip_pad_updates for all to authenticated
+  using (public.is_trip_member(trip_id))
+  with check (public.is_trip_member(trip_id));
+grant select, insert, update, delete on trip_pad_updates to authenticated;
+grant all on trip_pad_updates to service_role;
+do $$ begin
+  alter publication supabase_realtime add table trip_pad_updates;
+exception when duplicate_object then null; -- already added — fine on a re-run
+end $$;
+
+-- Private tickets and documents. A file's first folder says what it belongs to:
+-- an event's id (event tickets) or trip-<trip id> (whole-trip documents). Only
+-- people on that trip can see, add or remove it.
+create or replace function public.can_access_ticket_path(p_name text)
+returns boolean
+language sql stable security definer set search_path = public as $$
+  select case
+    when (storage.foldername(p_name))[1] ~ '^trip-[0-9a-fA-F-]{36}$'
+      then public.is_trip_member(substr((storage.foldername(p_name))[1], 6)::uuid)
+    when (storage.foldername(p_name))[1] ~ '^[0-9a-fA-F-]{36}$'
+      then exists (select 1 from attractions a where a.id = ((storage.foldername(p_name))[1])::uuid and public.is_trip_member(a.trip_id))
+    else false
+  end
+$$;
+grant execute on function public.can_access_ticket_path(text) to authenticated;
+
+drop policy if exists "members_read_tickets" on storage.objects;
+drop policy if exists "members_insert_tickets" on storage.objects;
+drop policy if exists "members_delete_tickets" on storage.objects;
+create policy "members_read_tickets" on storage.objects for select to authenticated
+  using (bucket_id = 'tickets' and public.can_access_ticket_path(name));
+create policy "members_insert_tickets" on storage.objects for insert to authenticated
+  with check (bucket_id = 'tickets' and public.can_access_ticket_path(name));
+create policy "members_delete_tickets" on storage.objects for delete to authenticated
+  using (bucket_id = 'tickets' and public.can_access_ticket_path(name));
