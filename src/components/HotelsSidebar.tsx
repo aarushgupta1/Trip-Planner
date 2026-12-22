@@ -145,7 +145,7 @@ export default function HotelsSidebar({
                   className="flex items-center justify-center gap-1 w-full rounded-lg border border-dashed border-gray-300 dark:border-gray-600 px-2 py-1.5 text-xs font-medium text-gray-500 dark:text-gray-400 hover:border-blue-400 hover:text-blue-600 dark:hover:text-blue-400 transition-colors"
                 >
                   <Plus size={12} />
-                  Add document
+                  Add file
                 </button>
               )
             )}
