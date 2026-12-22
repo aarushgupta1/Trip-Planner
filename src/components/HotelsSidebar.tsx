@@ -151,7 +151,7 @@ export default function HotelsSidebar({
             )}
             {docs.length === 0 ? (
               <p className="text-xs leading-relaxed text-gray-400 dark:text-gray-500 text-center py-1">
-                Tickets and documents you attach to events show up here.
+                All tickets and documents show up here.
               </p>
             ) : (
               <div className="max-h-44 overflow-y-auto flex flex-col gap-1.5">{docs.map(({ url, event, docId }) => {
