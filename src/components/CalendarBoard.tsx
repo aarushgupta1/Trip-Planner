@@ -154,7 +154,7 @@ function TravelPad({ tripId, right, bottom, onSize, otherPanelOpen }: { tripId: 
   const [open, setOpen] = useState(false);
   const pad = useTravelPad(tripId);
   const boxRef = useRef<HTMLTextAreaElement | null>(null);
-  // Edits save as you type; Save sends any last bit right away and closes the pad.
+  // Edits save as you type; Done sends any last bit right away and closes the pad.
   const save = () => { pad.saveNow(); setOpen(false); };
   const { setSelectionReader, takeSelection } = pad;
   useEffect(() => {
@@ -209,7 +209,7 @@ function TravelPad({ tripId, right, bottom, onSize, otherPanelOpen }: { tripId: 
           <div className="max-sm:hidden w-72 rounded-2xl border border-gray-200 bg-white p-3 shadow-xl dark:border-gray-700 dark:bg-gray-900">
             <div className="mb-1.5 flex items-center justify-between">
               <span className="text-xs font-semibold text-gray-700 dark:text-gray-200">Travelpad</span>
-              <button onClick={save} className="rounded-lg bg-blue-600 px-3 py-1 text-xs font-semibold text-white hover:bg-blue-700">Save</button>
+              <button onClick={save} className="rounded-lg bg-blue-600 px-3 py-1 text-xs font-semibold text-white hover:bg-blue-700">Done</button>
             </div>
             {box(true)}
           </div>
@@ -229,7 +229,7 @@ function TravelPad({ tripId, right, bottom, onSize, otherPanelOpen }: { tripId: 
         <SlideIn open={open} label="Travelpad" storageKey="travelpad" defaultWidth={320} minWidth={280} onSize={onSize}>
           <div className="flex items-center justify-between border-b border-gray-100 px-4 py-3 dark:border-gray-800">
             <h2 className="text-sm font-bold text-gray-900 dark:text-gray-100">Travelpad</h2>
-            <button onClick={save} className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700">Save</button>
+            <button onClick={save} className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700">Done</button>
           </div>
           <div className="min-h-0 flex-1 p-3">{open && box(false)}</div>
         </SlideIn>
