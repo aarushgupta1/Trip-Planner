@@ -159,8 +159,12 @@ export function useTravelPad(tripId: string) {
   const setSelectionReader = useCallback((fn: () => { start: number; end: number } | null) => { getSelRef.current = fn; }, []);
   const takeSelection = useCallback(() => { const s = pendingSel.current; pendingSel.current = null; return s; }, []);
 
+  // Send anything still waiting right now (the Save button).
+  const saveNow = useCallback(() => { if (flushTimer.current) clearTimeout(flushTimer.current); flushRef.current(); }, []);
+
   return {
     text,
+    saveNow,
     ready,
     change,
     // The box tells us where the cursor is, and gets told where to put it after others' edits.
