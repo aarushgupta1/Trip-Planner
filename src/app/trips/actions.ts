@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { createSupabaseServer, getCurrentUser, isSupabaseConfigured } from '@/lib/supabase/server';
-import { Trip, TripCity, TripOrigin, TripPlace, ORIGIN_COLUMNS, originFromRow, toTrip } from '@/lib/trip';
+import { Trip, TripCity, TripPlace, ORIGIN_COLUMNS, originFromRow, toTrip } from '@/lib/trip';
 import { TripInput, validateTripInput, isValidTimeZone } from '@/lib/tripInput';
 
 export interface CitySuggestion {

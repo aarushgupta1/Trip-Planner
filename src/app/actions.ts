@@ -206,12 +206,8 @@ export async function removeTicketUrl(id: string, url: string): Promise<void> {
   if (error) throw new Error(error.message);
 
   // Best-effort: also remove the underlying file from storage.
-  const marker = '/storage/v1/object/public/tickets/';
-  const idx = url.indexOf(marker);
-  if (idx !== -1) {
-    const path = url.slice(idx + marker.length);
-    await supabase.storage.from('tickets').remove([path]);
-  }
+  const path = ticketPath(url);
+  if (path) await supabase.storage.from('tickets').remove([path]);
 
   revalidatePath('/');
 }
@@ -245,9 +241,30 @@ export async function removeTripDocument(id: string): Promise<void> {
   const { data: row } = await supabase.from('trip_documents').select('url').eq('id', id).single();
   const { error } = await supabase.from('trip_documents').delete().eq('id', id);
   if (error) throw new Error(error.message);
-  const marker = '/storage/v1/object/public/tickets/';
-  const idx = row?.url ? (row.url as string).indexOf(marker) : -1;
-  if (idx !== -1) await supabase.storage.from('tickets').remove([(row!.url as string).slice(idx + marker.length)]);
+  const path = row?.url ? ticketPath(row.url as string) : null;
+  if (path) await supabase.storage.from('tickets').remove([path]);
+}
+
+// Tickets and documents are private, so the app shows them through short-lived
+// signed links (good for 12 hours). Only people on the trip can get one.
+const TICKET_MARKERS = ['/storage/v1/object/public/tickets/', '/storage/v1/object/sign/tickets/', '/storage/v1/object/authenticated/tickets/'];
+function ticketPath(url: string): string | null {
+  for (const m of TICKET_MARKERS) {
+    const i = url.indexOf(m);
+    if (i !== -1) return decodeURIComponent(url.slice(i + m.length).split('?')[0]);
+  }
+  return null;
+}
+
+export async function signTicketUrls(urls: string[]): Promise<Record<string, string>> {
+  if (!isSupabaseConfigured() || urls.length === 0) return {};
+  const wanted = urls.slice(0, 60).map((url) => ({ url, path: ticketPath(url) })).filter((x): x is { url: string; path: string } => !!x.path);
+  if (wanted.length === 0) return {};
+  const { data, error } = await (await getSupabase()).storage.from('tickets').createSignedUrls(wanted.map((x) => x.path), 60 * 60 * 12);
+  if (error || !data) return {};
+  const out: Record<string, string> = {};
+  data.forEach((d, i) => { if (d.signedUrl) out[wanted[i].url] = d.signedUrl; });
+  return out;
 }
 
 export async function getDayNotes(tripId: string): Promise<Record<string, string>> {

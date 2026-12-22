@@ -82,7 +82,7 @@ export default function PrivacyPage() {
                 <><strong>Anthropic:</strong> when you ask Aero something, your message and the relevant details of your trip (such as dates, cities, events and weather) are sent to Anthropic’s Claude API to generate a reply. Under Anthropic’s commercial terms, data sent through the API is not used to train its models by default.</>,
                 <><strong>ElevenLabs:</strong> when Aero speaks aloud, the text of its reply is sent to ElevenLabs to produce the audio. If that is unavailable, your browser’s built-in voice is used instead.</>,
                 <><strong>Open-Meteo:</strong> weather and place-name search. Requests include city names or coordinates, not your identity.</>,
-                <><strong>OpenStreetMap services (Nominatim, OSRM, map tiles):</strong> address lookup, travel times and maps. Requests include place names or coordinates, and your IP address as part of normal web traffic.</>,
+                <><strong>OpenStreetMap services (Nominatim, OSRM):</strong> address lookup and travel times. Requests include place names or coordinates, and your IP address as part of normal web traffic.</>,
                 <><strong>Google Places:</strong> looking up details about places and attractions. Requests include the place name and area.</>,
                 <><strong>Your browser’s push service (Apple, Google or Mozilla):</strong> delivers reminder notifications.</>,
               ]}

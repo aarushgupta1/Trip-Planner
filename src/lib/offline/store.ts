@@ -12,10 +12,6 @@ export type OpName =
   | 'updateHotel'
   | 'deleteHotel'
   | 'restoreHotel'
-  | 'addPackingItem'
-  | 'setPacked'
-  | 'setItemShared'
-  | 'deletePackingItem'
   | 'addPhoto';
 
 // One change made on this device that the server hasn't seen yet. `args` are

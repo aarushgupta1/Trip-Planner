@@ -6,7 +6,7 @@ const noop = async () => undefined;
 const execs = (over: Partial<Executors> = {}): Executors => ({
   createAttraction: noop, updateAttraction: noop, deleteAttraction: noop, restoreAttraction: noop,
   upsertDayNote: noop, createHotel: noop, updateHotel: noop, deleteHotel: noop, restoreHotel: noop,
-  addPackingItem: noop, setPacked: noop, setItemShared: noop, deletePackingItem: noop, addPhoto: noop, ...over,
+  addPhoto: noop, ...over,
 });
 
 describe('changedFields', () => {
@@ -45,32 +45,32 @@ describe('engine', () => {
 
   it('does nothing while offline', async () => {
     const fn = vi.fn();
-    const eng = createEngine(createMemoryStore(), execs({ setPacked: fn }), { isOnline: () => false });
-    await eng.enqueue({ tripId: 't', name: 'setPacked', args: ['a', true] });
+    const eng = createEngine(createMemoryStore(), execs({ upsertDayNote: fn }), { isOnline: () => false });
+    await eng.enqueue({ tripId: 't', name: 'upsertDayNote', args: ['a', true] });
     await eng.flush();
     expect(fn).not.toHaveBeenCalled();
     expect(eng.getState().pending).toBe(1);
   });
 
   it('stops on a network error and keeps the change', async () => {
-    const eng = createEngine(createMemoryStore(), execs({ setPacked: async () => { throw new TypeError('Failed to fetch'); } }), { isOnline: () => true });
-    await eng.enqueue({ tripId: 't', name: 'setPacked', args: ['a', true] });
+    const eng = createEngine(createMemoryStore(), execs({ upsertDayNote: async () => { throw new TypeError('Failed to fetch'); } }), { isOnline: () => true });
+    await eng.enqueue({ tripId: 't', name: 'upsertDayNote', args: ['a', true] });
     await eng.flush();
     expect(eng.getState().pending).toBe(1);
     expect(eng.getState().failed).toBe(0);
   });
 
   it('drops a change the server keeps refusing, after a few tries', async () => {
-    const eng = createEngine(createMemoryStore(), execs({ deletePackingItem: async () => { throw new Error('nope'); } }), { isOnline: () => true });
-    await eng.enqueue({ tripId: 't', name: 'deletePackingItem', args: ['a'] });
+    const eng = createEngine(createMemoryStore(), execs({ deleteHotel: async () => { throw new Error('nope'); } }), { isOnline: () => true });
+    await eng.enqueue({ tripId: 't', name: 'deleteHotel', args: ['a'] });
     for (let i = 0; i < MAX_ATTEMPTS; i++) await eng.flush();
     expect(eng.getState().pending).toBe(0);
     expect(eng.getState().failed).toBe(1);
   });
 
   it('treats an { error } result as a failure', async () => {
-    const eng = createEngine(createMemoryStore(), execs({ setPacked: async () => ({ error: 'no' }) }), { isOnline: () => true });
-    await eng.enqueue({ tripId: 't', name: 'setPacked', args: ['a', true] });
+    const eng = createEngine(createMemoryStore(), execs({ upsertDayNote: async () => ({ error: 'no' }) }), { isOnline: () => true });
+    await eng.enqueue({ tripId: 't', name: 'upsertDayNote', args: ['a', true] });
     await eng.flush();
     expect(eng.getState().pending).toBe(1);
   });
