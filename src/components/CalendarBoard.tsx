@@ -22,7 +22,6 @@ import type { TripPerson } from '@/app/trips/actions';
 import type { HomeWeather } from '@/app/trips/extras';
 import { setTempUnit, toUnit, useTempUnit } from '@/lib/tempUnit';
 import { DayWeather, HourlyWeather, feelsNote, weatherCodeInfo, weatherKindLabel } from '@/lib/weather';
-import { getReminderLead, setReminderLead as setReminderLeadSaved } from '@/app/actions';
 import { getDayHourly, getTripTravelSegments } from '@/app/trips/extras';
 import { getWordOfDay } from '@/lib/wordOfDay';
 import { TravelSegment, TravelMode } from '@/lib/travel';
@@ -56,7 +55,6 @@ import EditModal from './EditModal';
 import CreateModal from './CreateModal';
 import GuidePanel from './GuidePanel';
 import AeroPlaneIcon from './AeroPlaneIcon';
-import PackingPanel from './PackingPanel';
 import MemoriesPanel from './MemoriesPanel';
 import { getUnseenPhotoCount, markPhotosSeen } from '@/app/photos/actions';
 import SlideIn from './SlideIn';
@@ -466,7 +464,6 @@ export default function CalendarBoard({
   const [hourlyCity, setHourlyCity] = useState<string | null>(null);
   const hourlyRequest = useRef<string | null>(null);
   const [showGuide, setShowGuide] = useState(false);
-  const [showPacking, setShowPacking] = useState(false);
   const [showMemories, setShowMemories] = useState(false);
   // Photos other people added since you last opened Photos (the badge).
   const [newPhotos, setNewPhotos] = useState(0);
@@ -505,7 +502,6 @@ export default function CalendarBoard({
   const { trip, dates: TRIP_DATES, nextDate, homeShiftMinutes, getCitiesForDate } = useTrip();
   // Travel times are first loaded with the page. After that, they're re-read
   // whenever the timed events change, so new or moved events get times too.
-  const [reminderLead, setReminderLead] = useState(30);
   const [showToday, setShowToday] = useState(false);
   const [liveSegments, setLiveSegments] = useState<Record<string, TravelSegment> | null>(null);
   const segmentsSig = attractions
@@ -513,9 +509,6 @@ export default function CalendarBoard({
     .map((a) => `${a.id}|${a.scheduled_date}|${a.start_time}|${a.location ?? ''}`)
     .sort()
     .join(';') + '#' + hotels.map((h) => `${h.id}|${h.location ?? ''}|${h.check_in}|${h.check_out}|${(h.assigned_dates ?? []).join(',')}`).sort().join(';');
-  useEffect(() => {
-    getReminderLead(trip.id).then(setReminderLead).catch(() => {});
-  }, [trip.id]);
   const firstSig = useRef<string | null>(null);
   useEffect(() => {
     if (firstSig.current === null) { firstSig.current = segmentsSig; return; }
@@ -1088,7 +1081,7 @@ export default function CalendarBoard({
               {/* A thought bubble, with the little trail of bubbles heading for the corner. */}
               <div className="memory-bubble relative">
                 <button
-                  onClick={() => { setShowMemories((v) => !v); setShowPacking(false); setShowGuide(false); setSidebarOpen(false); }}
+                  onClick={() => { setShowMemories((v) => !v); setShowGuide(false); setSidebarOpen(false); }}
                   className="memory-bubble-body flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-blue-900 transition-transform hover:scale-105 active:scale-95"
                   title="Trip photos"
                 >
@@ -1160,8 +1153,6 @@ export default function CalendarBoard({
                 notifySubscribed={notifySubscribed}
                 onEnableNotifications={enablePushNotifications}
                 onDisableNotifications={disablePushNotifications}
-                leadMinutes={reminderLead}
-                onChangeLead={(m) => { setReminderLead(m); setReminderLeadSaved(trip.id, m).catch(() => setToastMsg("Couldn't save that reminder time.")); }}
               />
             </div>
 
@@ -1169,19 +1160,11 @@ export default function CalendarBoard({
             <div className="flex items-center bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 px-2 py-1.5 shrink-0">
               {/* Sidebar toggle — only useful on mobile since sidebar is always visible on desktop */}
               <button
-                onClick={() => { setSidebarOpen((o) => !o); setShowPacking(false); setShowMemories(false); setShowGuide(false); }}
+                onClick={() => { setSidebarOpen((o) => !o); setShowMemories(false); setShowGuide(false); }}
                 className="sm:hidden p-2.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 active:bg-gray-200 dark:active:bg-gray-700 text-gray-500 dark:text-gray-400 transition-colors"
                 title="Lodgings and documents"
               >
                 <PanelLeftOpen size={20} />
-              </button>
-              <button
-                onClick={() => { setShowPacking((v) => !v); setShowMemories(false); setShowGuide(false); setSidebarOpen(false); }}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 text-xs font-semibold transition-colors"
-                title="Your packing list"
-              >
-                <Luggage size={13} />
-                <span className="hidden sm:inline">Packing list</span>
               </button>
 
               {/* Navigation — centered */}
@@ -1209,7 +1192,7 @@ export default function CalendarBoard({
 
               <div className="flex items-center gap-1">
                 <button
-                  onClick={() => { setShowGuide((v) => !v); setShowPacking(false); setShowMemories(false); setSidebarOpen(false); }}
+                  onClick={() => { setShowGuide((v) => !v); setShowMemories(false); setSidebarOpen(false); }}
                   className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-blue-600/40 text-blue-600 hover:bg-blue-600/10 text-xs font-semibold transition-colors"
                   title="Ask Aero: questions and ideas for this trip"
                 >
@@ -1390,9 +1373,7 @@ export default function CalendarBoard({
         />
       )}
 
-      <SlideIn open={showPacking} label="Packing list" storageKey="packing" defaultWidth={520} minWidth={440} onSize={onPanelSize}>
-        <PackingPanel tripId={trip.id} onClose={() => setShowPacking(false)} />
-      </SlideIn>
+
 
       <SlideIn open={showMemories} label="Photos" storageKey="memories" defaultWidth={460} minWidth={360} onSize={onPanelSize}>
         <MemoriesPanel tripId={trip.id} onClose={() => setShowMemories(false)} />

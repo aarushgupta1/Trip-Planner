@@ -384,25 +384,6 @@ export async function savePushSubscription(sub: { endpoint: string; p256dh: stri
   if (error) throw new Error(error.message);
 }
 
-// How many minutes before an event this person wants a reminder on this trip.
-const REMINDER_CHOICES = [10, 30, 60, 120] as const;
-export async function getReminderLead(tripId: string): Promise<number> {
-  const supabase = await getSupabase();
-  const { data: auth } = await supabase.auth.getUser();
-  if (!auth.user) return 30;
-  const { data } = await supabase.from('trip_reminder_prefs').select('minutes').eq('trip_id', tripId).eq('user_id', auth.user.id).maybeSingle();
-  return (data?.minutes as number | undefined) ?? 30;
-}
-
-export async function setReminderLead(tripId: string, minutes: number): Promise<void> {
-  if (!(REMINDER_CHOICES as readonly number[]).includes(minutes)) throw new Error('Pick one of the listed times.');
-  const supabase = await getSupabase();
-  const { data: auth } = await supabase.auth.getUser();
-  if (!auth.user) throw new Error('You need to sign in again.');
-  const { error } = await supabase.from('trip_reminder_prefs').upsert({ trip_id: tripId, user_id: auth.user.id, minutes });
-  if (error) throw new Error(error.message);
-}
-
 // Called when a device turns event alerts off — removes it from the list
 // /api/send-event-reminders sends to, so this device stops getting "starts
 // in 30 min" pushes even though the browser-level notification permission

@@ -12,12 +12,9 @@ interface NotificationsMenuProps {
   notifySubscribed: boolean;
   onEnableNotifications: () => Promise<boolean>;
   onDisableNotifications: () => Promise<void>;
-  leadMinutes: number; // how long before an event to be reminded
-  onChangeLead: (minutes: number) => void;
 }
 
-const LEAD_CHOICES: [number, string][] = [[10, '10 minutes before'], [30, '30 minutes before'], [60, '1 hour before'], [120, '2 hours before']];
-const leadText = (m: number) => LEAD_CHOICES.find(([v]) => v === m)?.[1] ?? `${m} minutes before`;
+const LEAD_TEXT = '30 minutes before';
 
 // The event-alerts bell in the toolbar. One click turns alerts on and a small
 // note appears for a few seconds saying when you'll be notified; clicking
@@ -28,8 +25,6 @@ export default function NotificationsMenu({
   notifySubscribed,
   onEnableNotifications,
   onDisableNotifications,
-  leadMinutes,
-  onChangeLead,
 }: NotificationsMenuProps) {
   const [message, setMessage] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
@@ -75,14 +70,14 @@ export default function NotificationsMenu({
     }
 
     if (on) {
-      // Already on: open the menu to pick how early, or turn them off.
+      // Already on: open the menu (turn them off).
       setOpen((o) => !o);
       return;
     }
     setBusy(true);
     try {
       const ok = await onEnableNotifications();
-      flash(ok ? `Alerts on. You'll be notified ${leadText(leadMinutes)} each event.` : "Couldn't turn on alerts. Check your browser's notification settings.");
+      flash(ok ? `Alerts on. You'll be notified ${LEAD_TEXT} each event.` : "Couldn't turn on alerts. Check your browser's notification settings.");
     } finally {
       setBusy(false);
     }
@@ -92,7 +87,7 @@ export default function NotificationsMenu({
   const hasBadge = !seen && notifyPermission === 'default';
   const Icon = on ? BellRing : notifyPermission === 'denied' || (notifyPermission === 'granted' && !notifySubscribed) ? BellOff : Bell;
   const label = on
-    ? `Event alerts are on (${leadText(leadMinutes)} each event). Click to change.`
+    ? `Event alerts are on (${LEAD_TEXT} each event). Click for options.`
     : notifyPermission === 'denied'
       ? 'Event alerts are blocked in your browser settings'
       : 'Turn on event alerts';
@@ -117,17 +112,7 @@ export default function NotificationsMenu({
 
       {open && on && (
         <div className="absolute right-0 top-full z-30 mt-1.5 w-52 overflow-hidden rounded-lg border border-gray-200 bg-white py-1 text-xs shadow-lg dark:border-gray-700 dark:bg-gray-900">
-          <p className="px-3 pb-1 pt-1.5 font-mono text-[10px] uppercase tracking-wider text-gray-400">Remind me</p>
-          {LEAD_CHOICES.map(([m, label]) => (
-            <button
-              key={m}
-              onClick={() => { onChangeLead(m); setOpen(false); flash(`Got it: ${label} each event.`); }}
-              className={['flex w-full items-center justify-between px-3 py-1.5 text-left hover:bg-gray-50 dark:hover:bg-gray-800', m === leadMinutes ? 'font-semibold text-blue-700 dark:text-blue-300' : 'text-gray-700 dark:text-gray-200'].join(' ')}
-            >
-              {label}
-              {m === leadMinutes && <span aria-hidden>✓</span>}
-            </button>
-          ))}
+          <p className="px-3 py-2 text-gray-600 dark:text-gray-300">You&apos;ll be reminded 30 minutes before each event.</p>
           <button
             onClick={async () => { setOpen(false); setBusy(true); try { await onDisableNotifications(); flash('Alerts off.'); } finally { setBusy(false); } }}
             className="mt-1 flex w-full border-t border-gray-100 px-3 py-2 text-left text-red-600 hover:bg-gray-50 dark:border-gray-800 dark:hover:bg-gray-800"

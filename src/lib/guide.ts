@@ -71,6 +71,23 @@ export function buildGuideContext(input: {
   const from = trip.my_origin?.name;
   const to = trip.my_origin ? (trip.my_origin.end ?? trip.my_origin).name : undefined;
   if (from && to) lines.push(`This traveller starts the trip in ${from} and ends it in ${to}.`);
+  if (hotels.length > 0) {
+    lines.push('Lodgings (from the app):');
+    const sorted = [...hotels].sort((a, b) => (a.check_in ?? '').localeCompare(b.check_in ?? ''));
+    for (const h of sorted) {
+      const nights = getHotelDates(h);
+      const bits = [
+        h.location && `address: ${h.location}`,
+        h.check_in && h.check_out && `check-in ${h.check_in}, check-out ${h.check_out}`,
+        nights.length > 0 && `shown on ${nights.length} ${nights.length === 1 ? 'day' : 'days'}`,
+        h.price != null && `price: ${h.price} ${h.currency}`,
+        h.notes && `notes: ${h.notes.slice(0, 200)}`,
+      ].filter(Boolean);
+      lines.push(`- ${h.name}${bits.length ? ` (${bits.join('; ')})` : ''}`);
+    }
+  } else {
+    lines.push('Lodgings: none added yet.');
+  }
   lines.push('');
 
   for (const date of dates) {
@@ -82,7 +99,7 @@ export function buildGuideContext(input: {
       .filter(Boolean)
       .join('; ');
     lines.push(`## ${date} (${weekday(date)}) — ${cities}${legNote ? ` (${legNote})` : ''}${w ? ` — ${w}` : ''}`);
-    const stay = hotels.filter((h) => getHotelDates(h).includes(date)).map((h) => h.name);
+    const stay = hotels.filter((h) => getHotelDates(h).includes(date)).map((h) => (h.location ? `${h.name} (${h.location})` : h.name));
     if (stay.length) lines.push(`Lodging: ${stay.join(', ')}`);
     const day = attractions
       .filter((a) => a.scheduled_date === date)

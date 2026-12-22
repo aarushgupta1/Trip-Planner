@@ -8,8 +8,8 @@ import { formatTime } from '@/lib/utils';
 // Not a page — always run this fresh, never statically cached.
 export const dynamic = 'force-dynamic';
 
-const DEFAULT_LEAD_MINUTES = 30;
-const MAX_LEAD_MINUTES = 120;
+// Everyone is reminded 30 minutes before an event; it isn't configurable.
+const LEAD_MINUTES = 30;
 
 // This runs from a cron job with nobody signed in, so it has to use the
 // service-role key (server-only, bypasses Row Level Security) to see every
@@ -68,6 +68,14 @@ function ownerOf(a: AttractionRow): string {
   return trip?.owner_id ?? '';
 }
 
+// Minutes from now (in the trip's own time) until the event starts. Works across
+// midnight, so a 12:10 AM event is still reminded at 11:40 PM the evening before.
+function minutesUntilStart(a: AttractionRow, timezone: string): number {
+  const now = getNowInZone(timezone);
+  const days = Math.round((Date.parse(a.scheduled_date + 'T00:00:00Z') - Date.parse(now.date + 'T00:00:00Z')) / 86_400_000);
+  return days * 1440 + timeToMinutes(a.start_time) - now.minutes;
+}
+
 async function handleReminders(request: NextRequest) {
   if (!isAuthorized(request)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -108,10 +116,7 @@ async function handleReminders(request: NextRequest) {
   const upcoming = ((attractions ?? []) as unknown as AttractionRow[]).filter((a) => {
     const trip = Array.isArray(a.trips) ? a.trips[0] : a.trips;
     if (!trip || !trip.owner_id) return false; // unclaimed trips have nobody to notify
-    const now = getNowInZone(trip.timezone);
-    if (a.scheduled_date !== now.date) return false;
-    const minutesUntil = timeToMinutes(a.start_time) - now.minutes;
-    return minutesUntil >= 0 && minutesUntil <= MAX_LEAD_MINUTES;
+    return minutesUntilStart(a, trip.timezone) <= LEAD_MINUTES && minutesUntilStart(a, trip.timezone) >= 0;
   });
 
   if (upcoming.length === 0) {
@@ -130,10 +135,7 @@ async function handleReminders(request: NextRequest) {
 
   // Everyone on each trip: its owner plus any invited members.
   const tripIds = [...new Set(upcoming.map((a) => a.trip_id))];
-  const [{ data: memberRows }, { data: prefRows }] = await Promise.all([
-    supabase.from('trip_members').select('trip_id, user_id').in('trip_id', tripIds),
-    supabase.from('trip_reminder_prefs').select('trip_id, user_id, minutes').in('trip_id', tripIds),
-  ]);
+  const { data: memberRows } = await supabase.from('trip_members').select('trip_id, user_id').in('trip_id', tripIds);
   const recipientsByTrip = new Map<string, Set<string>>();
   for (const a of upcoming) {
     const set = recipientsByTrip.get(a.trip_id) ?? new Set<string>();
@@ -143,10 +145,6 @@ async function handleReminders(request: NextRequest) {
   for (const m of (memberRows ?? []) as { trip_id: string; user_id: string }[]) {
     recipientsByTrip.get(m.trip_id)?.add(m.user_id);
   }
-  // How long before an event each person asked to be reminded (30 if they never chose).
-  const leadOf = new Map<string, number>();
-  for (const p of (prefRows ?? []) as { trip_id: string; user_id: string; minutes: number }[]) leadOf.set(`${p.trip_id}:${p.user_id}`, p.minutes);
-
   const allRecipients = new Set<string>();
   recipientsByTrip.forEach((set) => set.forEach((id) => allRecipients.add(id)));
 
@@ -165,14 +163,10 @@ async function handleReminders(request: NextRequest) {
 
   for (const attraction of upcoming) {
     if (sentToEveryone.has(attraction.id)) continue;
-    const trip = Array.isArray(attraction.trips) ? attraction.trips[0] : attraction.trips;
-    const minutesUntil = timeToMinutes(attraction.start_time) - getNowInZone(trip!.timezone).minutes;
-
-    // People whose chosen lead time has now arrived and who haven't been told yet.
+    // People on the trip who haven't been told yet.
     const due = [...(recipientsByTrip.get(attraction.trip_id) ?? [])].filter((userId) => {
       if (attraction.visible_to && !attraction.visible_to.includes(userId)) return false;
-      if (sentToUser.has(`${attraction.id}:${userId}`)) return false;
-      return minutesUntil <= (leadOf.get(`${attraction.trip_id}:${userId}`) ?? DEFAULT_LEAD_MINUTES);
+      return !sentToUser.has(`${attraction.id}:${userId}`);
     });
     if (due.length === 0) continue;
 

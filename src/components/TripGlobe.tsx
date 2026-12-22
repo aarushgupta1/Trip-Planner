@@ -291,14 +291,13 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
           path(lineOf(t));
           ctx.strokeStyle = t.color; ctx.lineWidth = on ? 3.2 : 2; ctx.lineCap = 'round'; ctx.stroke();
         }
-        const reached = (p: GlobePoint) => replayingThis && rp!.stops.some((s) => s.name === p.name && s.pos[0] === p.lng && s.pos[1] === p.lat && s.u <= progress);
         for (const p of dedupe(t.points)) {
           const xy = proj(lonLat(p));
           if (!xy || geoDistance(lonLat(p), [-rot[0], -rot[1]]) > Math.PI / 2) continue;
           ctx.beginPath(); ctx.arc(xy[0], xy[1], on ? 4.5 : 3.2, 0, Math.PI * 2);
           ctx.fillStyle = '#fff'; ctx.fill();
           ctx.lineWidth = 2; ctx.strokeStyle = t.color; ctx.stroke();
-          if (on && (!replayingThis || reached(p))) {
+          if (on) {
             ctx.font = '600 11px Inter, system-ui, sans-serif';
             ctx.fillStyle = '#1f2937'; ctx.textAlign = 'center';
             ctx.fillText(p.name, xy[0], xy[1] - 9);
