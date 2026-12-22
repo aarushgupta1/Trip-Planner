@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import BrandMark from '../BrandMark';
 
 export const authInputClass =
@@ -33,6 +34,9 @@ export default function AuthShell({
         </div>
 
         {footer && <div className="mt-4 text-center text-sm text-gray-500 dark:text-gray-400">{footer}</div>}
+        <div className="mt-3 text-center text-xs text-gray-400 dark:text-gray-500">
+          <Link href="/privacy" className="hover:underline">Privacy Policy</Link>
+        </div>
       </div>
     </main>
   );

@@ -1,9 +1,9 @@
 'use server';
 
 import { createSupabaseServer } from '@/lib/supabase/server';
-import { createAttractionObject, getAttractions, getDayNotes, getHotels } from '@/app/actions';
+import { createAttractionObject, deleteAttraction, getAttractions, getDayNotes, getHotels, updateAttraction } from '@/app/actions';
 import { Attraction } from '@/lib/types';
-import { findTimeConflict } from '@/lib/timeUtils';
+import { findTimeConflict, timeToMinutes, minutesToTime } from '@/lib/timeUtils';
 import { getTrip } from '@/app/trips/actions';
 import { generateTripDates } from '@/lib/trip';
 import { getWeatherForDates } from '@/lib/weather';
@@ -19,6 +19,10 @@ import {
   ADD_TO_CALENDAR_NAME,
   AUTO_ADD_MAX,
   wantsToAdd,
+  MOVE_EVENT_TOOL,
+  DELETE_EVENT_TOOL,
+  MAX_EDITS_PER_ANSWER,
+  type AeroEdit,
   buildGuideContext,
   buildGuideSystemPrompt,
   parseSuggestions,
@@ -40,7 +44,7 @@ const MAX_TOOL_ROUNDS = 4;
 // `added` are events Aero saved straight to the calendar; `confirm` are events
 // it wants the user to approve first (too many to add without asking).
 export type GuideResult =
-  | { reply: string; suggestions: GuideSuggestion[]; checked: string[]; added: Attraction[]; confirm: GuideSuggestion[] }
+  | { reply: string; suggestions: GuideSuggestion[]; checked: string[]; added: Attraction[]; confirm: GuideSuggestion[]; edits: AeroEdit[] }
   | { error: string };
 
 function createFromSuggestion(tripId: string, s: GuideSuggestion): Promise<Attraction> {
@@ -132,7 +136,7 @@ export async function askGuide(tripId: string, rawMessages: GuideMessage[]): Pro
 
   const call = async (history: ApiMessage[], opts: { withTools: boolean }): Promise<Outcome> => {
     const tools: unknown[] = [];
-    if (opts.withTools) tools.push(suggestEventsToolFor(trip.trip_type), addToCalendarToolFor(trip.trip_type));
+    if (opts.withTools) tools.push(suggestEventsToolFor(trip.trip_type), addToCalendarToolFor(trip.trip_type), MOVE_EVENT_TOOL, DELETE_EVENT_TOOL);
     if (opts.withTools && lookupEnabled) tools.push(LOOKUP_PLACE_TOOL);
     let res: Response;
     try {
@@ -183,6 +187,15 @@ export async function askGuide(tripId: string, rawMessages: GuideMessage[]): Pro
   const checked: string[] = [];
   const added: Attraction[] = [];
   const confirm: GuideSuggestion[] = [];
+  const edits: AeroEdit[] = [];
+  // The events as they are right now, kept up to date as Aero changes them.
+  const current: Attraction[] = [...attractions];
+  const resolveEvent = (ref: unknown): Attraction | null => {
+    const r = String(ref ?? '').replace(/^#/, '').toLowerCase().trim();
+    if (r.length < 6) return null;
+    const hits = current.filter((a) => a.id.toLowerCase().startsWith(r));
+    return hits.length === 1 ? hits[0] : null;
+  };
   let lookups = 0;
   let reply = '';
 
@@ -200,7 +213,46 @@ export async function askGuide(tripId: string, rawMessages: GuideMessage[]): Pro
     const convert = addRequested && addCalls.length === 0 && offered.length > 0;
     if (convert) addCalls = offered;
     else suggestions.push(...suggestionsOf(out.blocks));
-    if (out.stopReason !== 'tool_use' || (addCalls.length === 0 && (lookupCalls.length === 0 || !placesKey))) break;
+    const editCalls = out.blocks.filter((b) => b.type === 'tool_use' && (b.name === MOVE_EVENT_TOOL.name || b.name === DELETE_EVENT_TOOL.name));
+    if (out.stopReason !== 'tool_use' || (addCalls.length === 0 && editCalls.length === 0 && (lookupCalls.length === 0 || !placesKey))) break;
+
+    // Moves and deletes happen straight away; each can be undone from the chat.
+    const editResults = new Map<string, string>();
+    for (const b of editCalls) {
+      const input = (b.input ?? {}) as Record<string, unknown>;
+      if (edits.length >= MAX_EDITS_PER_ANSWER) { editResults.set(b.id!, `Not done: at most ${MAX_EDITS_PER_ANSWER} changes per answer.`); continue; }
+      const target = resolveEvent(input.id);
+      if (!target) { editResults.set(b.id!, 'Not done: that reference did not match exactly one event. Ask the user which event they mean.'); continue; }
+      try {
+        if (b.name === DELETE_EVENT_TOOL.name) {
+          const row = await deleteAttraction(target.id);
+          current.splice(current.findIndex((a) => a.id === target.id), 1);
+          edits.push({ kind: 'deleted', before: row });
+          editResults.set(b.id!, `Deleted "${target.name}". The user can undo it.`);
+        } else {
+          const date = typeof input.date === 'string' && input.date ? input.date : target.scheduled_date;
+          if (!date || !dates.includes(date)) { editResults.set(b.id!, 'Not done: the new date is not a day of the trip.'); continue; }
+          const timeOk = (t: unknown) => typeof t === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
+          const start = timeOk(input.start_time) ? (input.start_time as string) : target.start_time;
+          let end = timeOk(input.end_time) ? (input.end_time as string) : null;
+          if (!end && start && target.start_time && target.end_time) {
+            // keep the same length when only the start moved
+            const len = timeToMinutes(target.end_time) - timeToMinutes(target.start_time);
+            if (len > 0 && timeToMinutes(start) + len < 24 * 60) end = minutesToTime(timeToMinutes(start) + len);
+          }
+          if (start && end && end <= start) end = null;
+          const conflict = start ? findTimeConflict(current, date, start, end, target.id) : null;
+          await updateAttraction(target.id, { scheduled_date: date, start_time: start ?? null, end_time: end ?? (start ? null : target.end_time) }, null);
+          const after: Attraction = { ...target, scheduled_date: date, start_time: start ?? null, end_time: end ?? (start ? null : target.end_time) };
+          current[current.findIndex((a) => a.id === target.id)] = after;
+          edits.push({ kind: 'moved', before: target, after });
+          editResults.set(b.id!, `Moved "${target.name}" to ${date}${start ? ` at ${start}` : ''}.${conflict ? ` It overlaps "${conflict.name}"; tell the user.` : ''} The user can undo it.`);
+        }
+      } catch (err) {
+        console.error('Aero could not change an event', err);
+        editResults.set(b.id!, `Could not change "${target.name}" because of an error (${err instanceof Error ? err.message.slice(0, 120) : 'unknown'}). Tell the user.`);
+      }
+    }
 
     // Calendar additions: a couple go straight in, a bigger batch waits for the user's OK.
     const addResults = new Map<string, string>();
@@ -235,6 +287,9 @@ export async function askGuide(tripId: string, rawMessages: GuideMessage[]): Pro
       out.blocks
         .filter((b) => b.type === 'tool_use')
         .map(async (b) => {
+          if (editResults.has(b.id!)) {
+            return { type: 'tool_result', tool_use_id: b.id, content: editResults.get(b.id!)! };
+          }
           if (addResults.has(b.id!)) {
             return { type: 'tool_result', tool_use_id: b.id, content: addResults.get(b.id!)! };
           }
@@ -262,7 +317,7 @@ export async function askGuide(tripId: string, rawMessages: GuideMessage[]): Pro
   // The model sometimes answers with only a tool call (or one that held no
   // usable events) and no text. Ask again without tools so a plain answer
   // always comes back, e.g. for "is my plan too packed?".
-  if (!reply && added.length === 0 && confirm.length === 0) {
+  if (!reply && added.length === 0 && confirm.length === 0 && edits.length === 0) {
     console.warn('Aero gave no text; retrying without tools');
     const second = await call([...messages], { withTools: false });
     if (!second.ok) return { error: second.error };
@@ -270,13 +325,14 @@ export async function askGuide(tripId: string, rawMessages: GuideMessage[]): Pro
     if (!reply) console.error('Aero returned no text on retry', second.stopReason, second.blocks.map((b) => b.type));
   }
 
-  if (!reply && suggestions.length === 0 && added.length === 0 && confirm.length === 0) return { error: 'Aero had nothing to add — try rephrasing.' };
-  const fallback = added.length ? `Added ${added.map((a) => a.name).join(', ')}.` : confirm.length ? 'Please review these events.' : 'Here are some ideas:';
+  if (!reply && suggestions.length === 0 && added.length === 0 && confirm.length === 0 && edits.length === 0) return { error: 'Aero had nothing to add — try rephrasing.' };
+  const fallback = added.length ? `Added ${added.map((a) => a.name).join(', ')}.` : edits.length ? 'Done.' : confirm.length ? 'Please review these events.' : 'Here are some ideas:';
   return {
     reply: stripMarkdown(reply) || fallback,
     suggestions: suggestions.slice(0, 6),
     checked: [...new Set(checked)],
     added,
     confirm: confirm.slice(0, 6),
+    edits,
   };
 }
