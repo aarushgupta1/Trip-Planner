@@ -167,6 +167,21 @@ function TravelPad({ tripId, right, bottom, onSize, otherPanelOpen }: { tripId: 
     const el = boxRef.current;
     if (sel && el && document.activeElement === el) el.setSelectionRange(sel.start, sel.end);
   }, [pad.text, takeSelection]);
+  // The blue dot: someone else has changed the pad since you last had it open.
+  // What you last saw is remembered on this device.
+  const seenKey = `trip-pad-seen:${tripId}`;
+  const [seen, setSeen] = useState<string | null>(() => {
+    try { return typeof window === 'undefined' ? null : localStorage.getItem(seenKey); } catch { return null; }
+  });
+  useEffect(() => {
+    // Open (or first ever load): whatever is there now counts as seen.
+    if (!pad.ready || (!open && seen !== null)) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setSeen(pad.text);
+    try { localStorage.setItem(seenKey, pad.text); } catch { /* ignore */ }
+  }, [open, pad.ready, pad.text, seen, seenKey]);
+  const hasNew = pad.ready && !open && seen !== null && pad.text !== seen;
+
   // Opening Aero, Photos or Lodgings tucks the pad away so sheets never stack.
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -201,11 +216,11 @@ function TravelPad({ tripId, right, bottom, onSize, otherPanelOpen }: { tripId: 
           onClick={() => setOpen((o) => !o)}
           aria-expanded={open}
           className="flex items-center gap-1.5 rounded-full border border-gray-200 bg-white px-3.5 py-2 text-xs font-semibold text-gray-600 shadow-md transition-transform hover:scale-105 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300"
-          title="Trip notes, shared with everyone on the trip"
+          title={hasNew ? "Someone updated the trip notes" : "Trip notes, shared with everyone on the trip"}
         >
           <Pencil size={12} />
           Travelpad
-          {pad.text.trim() && <span className="h-1.5 w-1.5 rounded-full bg-blue-600" aria-hidden />}
+          {hasNew && <span className="h-2 w-2 rounded-full bg-blue-600" role="status" aria-label="New changes" />}
         </button>
       </div>
       <div className="sm:hidden">
