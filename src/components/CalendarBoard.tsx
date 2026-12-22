@@ -47,7 +47,6 @@ import { useOfflineTrip } from '@/lib/offline/useOfflineTrip';
 import SyncStatus from '@/components/SyncStatus';
 import { getNowInZone } from '@/lib/tripTime';
 import { useNowInZone } from '@/lib/tripClock';
-import { usePushNotifications } from '@/lib/pushNotifications';
 import { updateAttractionOffline, restoreAttractionOffline, restoreHotelOffline } from '@/lib/offline/client';
 import DayColumn from './DayColumn';
 import HotelsSidebar from './HotelsSidebar';
@@ -61,7 +60,6 @@ import MemoriesPanel from './MemoriesPanel';
 import { getUnseenPhotoCount, markPhotosSeen } from '@/app/photos/actions';
 import SlideIn from './SlideIn';
 import type { GuideSuggestion } from '@/lib/guide';
-import NotificationsMenu from './NotificationsMenu';
 import FlightPathIcon from './FlightPathIcon';
 import TimeLabels from './TimeLabels';
 import TodayScreen from './TodayScreen';
@@ -575,12 +573,6 @@ export default function CalendarBoard({
   // later window resizes fall back to the normal reset-to-page-0 behavior
   // instead of yanking the user back to today every time they resize.
   const hasJumpedToToday = useRef(false);
-  const {
-    permission: notifyPermission,
-    subscribed: notifySubscribed,
-    enable: enablePushNotifications,
-    disable: disablePushNotifications,
-  } = usePushNotifications();
 
   useEffect(() => {
     try { setTravelModes(JSON.parse(localStorage.getItem('vienna-travel-modes') ?? '{}')); } catch {}
@@ -1115,7 +1107,7 @@ export default function CalendarBoard({
                 pin instead of a global switch, since the two timezones
                 represent permanently different things, not a preference to
                 flip back and forth. */}
-            <div className="flex items-center justify-between gap-2 bg-gray-50 dark:bg-gray-950/40 border-b border-gray-100 dark:border-gray-800 px-2 py-1 shrink-0">
+            {nextEvent && <div className="flex items-center justify-between gap-2 bg-gray-50 dark:bg-gray-950/40 border-b border-gray-100 dark:border-gray-800 px-2 py-1 shrink-0">
               {/* "Up next" — the very next timed event from now, so you can
                   tell what's coming without paging through the calendar.
                   Clicking it jumps straight to that event. Hidden once
@@ -1143,15 +1135,7 @@ export default function CalendarBoard({
                   </button>
                 </div>
               )}
-
-              {/* Event alerts bell — on the opposite side of the toolbar from search. */}
-              <NotificationsMenu
-                notifyPermission={notifyPermission}
-                notifySubscribed={notifySubscribed}
-                onEnableNotifications={enablePushNotifications}
-                onDisableNotifications={disablePushNotifications}
-              />
-            </div>
+            </div>}
 
             {/* Main nav strip — sidebar toggle, day navigation, add event, jump to today */}
             <div className="flex items-center bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 px-2 py-1.5 shrink-0">

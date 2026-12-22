@@ -93,12 +93,12 @@ export default function NotificationsMenu({
       : 'Turn on event alerts';
 
   return (
-    <div className="relative shrink-0 ml-auto">
+    <div className="relative shrink-0">
       <button
         onClick={handleClick}
         disabled={busy}
         className={[
-          'relative flex items-center px-2.5 py-1 rounded-lg border transition-colors',
+          'relative flex items-center px-2.5 py-1.5 rounded-lg border transition-colors',
           on
             ? 'border-blue-200 dark:border-blue-800 text-blue-600 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/40'
             : 'border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800',
