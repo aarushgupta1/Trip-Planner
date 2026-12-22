@@ -1,6 +1,7 @@
 'use server';
 
 import { createSupabaseServer } from '@/lib/supabase/server';
+import { getPadText } from '@/app/pad/actions';
 import { createAttractionObject, deleteAttraction, getAttractions, getDayNotes, getHotels, updateAttraction } from '@/app/actions';
 import { Attraction } from '@/lib/types';
 import { findTimeConflict, timeToMinutes, minutesToTime } from '@/lib/timeUtils';
@@ -118,16 +119,17 @@ export async function askGuide(tripId: string, rawMessages: GuideMessage[]): Pro
   if (usage !== 'ok') return { error: `You've reached today's limit of ${limit} questions to Aero. It resets tomorrow (UTC).` };
 
   const dates = generateTripDates(trip);
-  const [attractions, hotels, dayNotes, weather] = await Promise.all([
+  const [attractions, hotels, dayNotes, weather, pad] = await Promise.all([
     getAttractions(tripId),
     getHotels(tripId),
     getDayNotes(tripId),
     getWeatherForDates(trip).catch(() => ({})),
+    getPadText(tripId),
   ]);
   const issues = checkItinerary({ dates, attractions, hotels });
   const placesKey = process.env.GOOGLE_PLACES_API_KEY;
   const lookupEnabled = !!placesKey;
-  const system = buildGuideSystemPrompt(buildGuideContext({ trip, attractions, hotels, dayNotes, weather, issues }), { lookupEnabled, tripType: trip.trip_type });
+  const system = buildGuideSystemPrompt(buildGuideContext({ trip, attractions, hotels, dayNotes, weather, issues, pad }), { lookupEnabled, tripType: trip.trip_type });
   const maxLookups = Number(process.env.GUIDE_MAX_LOOKUPS) || DEFAULT_MAX_LOOKUPS;
 
   type Block = { type: string; id?: string; text?: string; name?: string; input?: unknown };

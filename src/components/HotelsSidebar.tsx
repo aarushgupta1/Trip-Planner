@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useTicketLinks } from '@/lib/useTicketLinks';
 import { getTripDocuments, removeTripDocument, type TripDocument } from '@/app/actions';
 import { Attraction, Hotel } from '@/lib/types';
 import HotelCard from './HotelCard';
@@ -81,6 +82,7 @@ export default function HotelsSidebar({
     .sort((a, b) => (a.scheduled_date ?? '9999').localeCompare(b.scheduled_date ?? '9999') || (a.start_time ?? '').localeCompare(b.start_time ?? ''))
     .flatMap((a) => a.ticket_urls.map((url) => ({ url, event: a as Attraction | null, docId: null as string | null })));
   const docs = [...tripDocs.map((d) => ({ url: d.url, event: null as Attraction | null, docId: d.id as string | null })), ...eventDocs];
+  const linkFor = useTicketLinks(docs.map((d) => d.url));
   const removeDoc = async (id: string) => {
     const before = tripDocs;
     setTripDocs((prev) => prev.filter((d) => d.id !== id));
@@ -143,13 +145,13 @@ export default function HotelsSidebar({
                   className="flex items-center justify-center gap-1 w-full rounded-lg border border-dashed border-gray-300 dark:border-gray-600 px-2 py-1.5 text-xs font-medium text-gray-500 dark:text-gray-400 hover:border-blue-400 hover:text-blue-600 dark:hover:text-blue-400 transition-colors"
                 >
                   <Plus size={12} />
-                  Add document
+                  Add file
                 </button>
               )
             )}
             {docs.length === 0 ? (
               <p className="text-xs leading-relaxed text-gray-400 dark:text-gray-500 text-center py-1">
-                Tickets and documents you attach to events show up here.
+                All tickets and documents show up here.
               </p>
             ) : (
               <div className="max-h-44 overflow-y-auto flex flex-col gap-1.5">{docs.map(({ url, event, docId }) => {
@@ -157,16 +159,16 @@ export default function HotelsSidebar({
                 const isImage = TICKET_IMAGE_EXTENSION_RE.test(name);
                 return (
                   <div key={url} className="flex items-center gap-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 px-2 py-1.5">
-                    <a href={url} target="_blank" rel="noopener noreferrer" className="shrink-0" title={`Open ${name}`}>
+                    <a href={linkFor(url)} target="_blank" rel="noopener noreferrer" className="shrink-0" title={`Open ${name}`}>
                       {isImage ? (
                         // eslint-disable-next-line @next/next/no-img-element
-                        <img src={url} alt={name} className="h-8 w-8 rounded-md object-cover border border-gray-200 dark:border-gray-700" />
+                        <img src={linkFor(url)} alt={name} className="h-8 w-8 rounded-md object-cover border border-gray-200 dark:border-gray-700" />
                       ) : (
                         <div className="flex h-8 w-8 items-center justify-center rounded-md bg-gray-100 dark:bg-gray-700 text-gray-400"><FileText size={14} /></div>
                       )}
                     </a>
                     <div className="min-w-0 flex-1">
-                      <a href={url} target="_blank" rel="noopener noreferrer" className="block truncate text-xs text-blue-600 dark:text-blue-400 hover:underline">{name}</a>
+                      <a href={linkFor(url)} target="_blank" rel="noopener noreferrer" className="block truncate text-xs text-blue-600 dark:text-blue-400 hover:underline">{name}</a>
                       {event ? (
                         <button
                           onClick={() => onOpenEvent?.(event)}

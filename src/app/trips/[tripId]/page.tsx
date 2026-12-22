@@ -8,6 +8,7 @@ import CalendarBoard from '@/components/CalendarBoardClient';
 import PresenceIndicator from '@/components/PresenceIndicator';
 import ShareTripButton from '@/components/ShareTripButton';
 import InstallPrompt from '@/components/InstallPrompt';
+import HeaderBell from '@/components/HeaderBell';
 import UserMenu from '@/components/UserMenu';
 import { getCurrentUser } from '@/lib/supabase/server';
 import { formatCityList } from '@/lib/trip';
@@ -81,6 +82,7 @@ export default async function TripPage({ params }: { params: Promise<{ tripId: s
               <span className="hidden sm:inline">Trip settings</span>
             </Link>
           )}
+          {user && <HeaderBell />}
           {user && (
             <UserMenu
               displayName={(user.user_metadata?.full_name as string | undefined) ?? ''}

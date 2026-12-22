@@ -48,8 +48,9 @@ export function buildGuideContext(input: {
   dayNotes: Record<string, string>;
   weather?: Record<string, DayWeather[]>;
   issues?: ItineraryIssue[];
+  pad?: string; // the shared Travelpad text
 }): string {
-  const { trip, attractions, hotels, dayNotes, weather = {}, issues = [] } = input;
+  const { trip, attractions, hotels, dayNotes, weather = {}, issues = [], pad = '' } = input;
   const weekday = (date: string) => new Date(date + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' });
   let today = '';
   try {
@@ -71,6 +72,7 @@ export function buildGuideContext(input: {
   const from = trip.my_origin?.name;
   const to = trip.my_origin ? (trip.my_origin.end ?? trip.my_origin).name : undefined;
   if (from && to) lines.push(`This traveller starts the trip in ${from} and ends it in ${to}.`);
+  if (pad.trim()) lines.push(`Shared Travelpad notes (written by the travellers): ${pad.trim().slice(0, 1500)}`, '');
   if (hotels.length > 0) {
     lines.push('Lodgings (from the app):');
     const sorted = [...hotels].sort((a, b) => (a.check_in ?? '').localeCompare(b.check_in ?? ''));
