@@ -46,7 +46,7 @@ export default function SlideIn({
   const [dragging, setDragging] = useState(false);
   const dragRef = useRef(false);
   // Phone bottom sheet height, as a percentage of the screen height.
-  const [sheetVh, setSheetVh] = useState(55);
+  const [sheetVh, setSheetVh] = useState(60);
   const sheetDragRef = useRef(false);
 
   if (open !== prevOpen) {
@@ -106,7 +106,7 @@ export default function SlideIn({
   const onSheetMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!sheetDragRef.current) return;
     const vh = ((window.innerHeight - e.clientY) / window.innerHeight) * 100;
-    setSheetVh(Math.round(Math.min(85, Math.max(30, vh))));
+    setSheetVh(Math.round(Math.min(88, Math.max(42, vh))));
   };
 
   if (!mounted) return null;

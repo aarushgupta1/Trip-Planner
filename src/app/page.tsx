@@ -186,7 +186,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           </div>
         )}
       </div>
-      <footer className="border-t border-gray-200 dark:border-gray-800 py-4 text-center text-xs text-gray-400 dark:text-gray-500">
+      <footer className="py-4 text-center text-xs text-gray-400 dark:text-gray-500">
         <Link href="/privacy" className="hover:underline">Privacy Policy</Link>
       </footer>
     </main>

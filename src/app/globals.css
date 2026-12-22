@@ -269,7 +269,7 @@ textarea {
 .greet-hi {
   display: inline-block;
   clip-path: inset(-12px 100% -12px 0);
-  animation: greet-type 0.7s steps(7, end) 0.1s forwards; /* one letter at a time */
+  animation: greet-type 0.8s cubic-bezier(0.4, 0, 0.2, 1) 0.1s forwards; /* wipes in like the name */
 }
 .greet-name {
   clip-path: inset(-12px 100% -12px -6px);

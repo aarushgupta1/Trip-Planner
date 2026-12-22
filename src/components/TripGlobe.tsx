@@ -150,7 +150,6 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
     // Kept for the moment after a flight ends, so the plane and its label fade out
     // with the camera instead of vanishing.
     let lastFlight: { pos: [number, number]; ahead: [number, number] } | null = null;
-    let lastRp: Replay | null = null;
     const wrap180 = (deg: number) => ((deg + 540) % 360) - 180;
 
     const resize = () => {
@@ -189,7 +188,6 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
         progress = reduce ? 1 : Math.min(1, elapsed / rp.duration);
         flight = at(rp, progress);
         lastFlight = { pos: flight.pos, ahead: flight.ahead };
-        lastRp = rp;
         // Heading: where the route goes next, smoothed so turns feel like banking.
         const ahead = at(rp, Math.min(1, progress + 0.004)).pos;
         const want = geoDistance(flight.pos, ahead) > 1e-5 ? bearingDeg(flight.pos, ahead) : heading;
@@ -329,19 +327,6 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
           ctx.stroke(getPlanePath());
           ctx.restore();
         }
-      }
-      // where we're heading
-      const hudRp = rp ?? lastRp;
-      if (hudRp && mix > 0.6) {
-        const next = hudRp.stops.find((st) => st.u > progress + 1e-6);
-        ctx.save();
-        ctx.globalAlpha = Math.min(1, (mix - 0.6) / 0.4);
-        ctx.font = '600 13px Inter, system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.shadowColor = 'rgba(15,30,70,0.5)'; ctx.shadowBlur = 6;
-        ctx.fillStyle = '#fff';
-        ctx.fillText(rp && next ? `Heading to ${next.name}` : `Arrived in ${hudRp.stops[hudRp.stops.length - 1].name}`, w / 2, 26);
-        ctx.restore();
       }
       // edge shading
       ctx.beginPath(); path({ type: 'Sphere' }); ctx.strokeStyle = 'rgba(37,87,214,0.25)'; ctx.lineWidth = 1; ctx.stroke();

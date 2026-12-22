@@ -1054,7 +1054,7 @@ export default function CalendarBoard({
           {/* Backdrop for mobile sidebar */}
           {sidebarOpen && (
             <div
-              className="sm:hidden absolute inset-0 z-40 bg-black/30"
+              className="sm:hidden absolute inset-0 z-40 bg-black/45"
               onClick={() => setSidebarOpen(false)}
             />
           )}
@@ -1171,7 +1171,7 @@ export default function CalendarBoard({
               <button
                 onClick={() => { setSidebarOpen((o) => !o); setShowPacking(false); setShowMemories(false); setShowGuide(false); }}
                 className="sm:hidden p-2.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 active:bg-gray-200 dark:active:bg-gray-700 text-gray-500 dark:text-gray-400 transition-colors"
-                title="Lodgings"
+                title="Lodgings and documents"
               >
                 <PanelLeftOpen size={20} />
               </button>
