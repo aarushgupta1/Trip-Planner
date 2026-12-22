@@ -60,7 +60,6 @@ export default async function TripPage({ params }: { params: Promise<{ tripId: s
         </div>
         <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
           <InstallPrompt />
-          {user && <HeaderBell />}
           {user && <PresenceIndicator tripId={trip.id} userId={user.id} name={displayName} />}
           {user && (
             <ShareTripButton
@@ -83,6 +82,7 @@ export default async function TripPage({ params }: { params: Promise<{ tripId: s
               <span className="hidden sm:inline">Trip settings</span>
             </Link>
           )}
+          {user && <HeaderBell />}
           {user && (
             <UserMenu
               displayName={(user.user_metadata?.full_name as string | undefined) ?? ''}
