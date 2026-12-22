@@ -87,7 +87,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   );
 
   return (
-    <main className="min-h-dvh bg-gray-50 dark:bg-gray-950">
+    <main className="flex min-h-dvh flex-col bg-gray-50 dark:bg-gray-950">
       <OfflinePrefetch tripIds={current.map((t) => t.id)} />
       <header className="h-14 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 flex items-center justify-between px-4 sm:px-6 shadow-sm">
         <div className="flex items-center gap-2">
@@ -99,7 +99,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         </div>
       </header>
 
-      <div className="mx-auto max-w-3xl px-4 sm:px-6 py-8">
+      <div className="mx-auto w-full max-w-3xl flex-1 px-4 sm:px-6 py-8">
         {!configured && (
           <div className="mb-6 flex items-center gap-2 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-xl px-4 py-2.5 text-amber-800 dark:text-amber-300 text-xs">
             <AlertTriangle size={14} className="shrink-0" />
@@ -186,6 +186,9 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           </div>
         )}
       </div>
+      <footer className="py-4 text-center text-xs text-gray-400 dark:text-gray-500">
+        <Link href="/privacy" className="hover:underline">Privacy Policy</Link>
+      </footer>
     </main>
   );
 }

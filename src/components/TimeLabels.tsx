@@ -1,3 +1,4 @@
+import { toUnit, useTempUnit } from '@/lib/tempUnit';
 import {
   GRID_START_HOUR,
   GRID_END_HOUR,
@@ -10,6 +11,7 @@ import { FEELS_LIKE_GAP, HourlyPoint, weatherCodeInfo } from '@/lib/weather';
 // The hour labels down the left edge. While a day's hourly weather is on, each
 // hour also shows its weather right beside the time.
 export default function TimeLabels({ widthPx = 64, hourly = null }: { widthPx?: number; hourly?: HourlyPoint[] | null }) {
+  const unit = useTempUnit();
   const hours = Array.from(
     { length: GRID_END_HOUR - GRID_START_HOUR },
     (_, i) => GRID_START_HOUR + i
@@ -40,10 +42,10 @@ export default function TimeLabels({ widthPx = 64, hourly = null }: { widthPx?: 
               {point && info && (
                 <span
                   className="mr-1.5 flex items-center gap-0.5 whitespace-nowrap text-[10px] leading-none text-gray-700 dark:text-gray-200"
-                  title={`${formatHour(hour)}: ${info.label}, ${point.temp}°${point.feels != null && Math.abs(point.feels - point.temp) >= FEELS_LIKE_GAP ? ` (feels like ${point.feels}°)` : ''}${rain}`}
+                  title={`${formatHour(hour)}: ${info.label}, ${toUnit(point.temp, unit)}°${point.feels != null && Math.abs(point.feels - point.temp) >= FEELS_LIKE_GAP ? ` (feels like ${toUnit(point.feels, unit)}°)` : ''}${rain}`}
                 >
                   <span className="text-[11px]">{info.icon}</span>
-                  <span className="font-semibold tabular-nums">{point.temp}°</span>
+                  <span className="font-semibold tabular-nums">{toUnit(point.temp, unit)}°</span>
                 </span>
               )}
               <span className="w-9 shrink-0 text-right text-[10px] font-medium leading-none text-gray-400 dark:text-gray-500">

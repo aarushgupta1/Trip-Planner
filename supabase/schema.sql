@@ -941,3 +941,54 @@ create policy "own_photo_seen" on trip_photo_seen for all to authenticated
 -- Needed because the grants block above ran before this table existed.
 grant select, insert, update, delete on trip_photo_seen to authenticated;
 grant all on trip_photo_seen to service_role;
+
+-- How long before an event each person wants their reminder (per trip).
+-- Nobody set = 30 minutes, which is what reminders always were.
+create table if not exists trip_reminder_prefs (
+  trip_id uuid not null references trips(id) on delete cascade,
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  minutes integer not null check (minutes in (10, 30, 60, 120)),
+  primary key (trip_id, user_id)
+);
+alter table trip_reminder_prefs enable row level security;
+drop policy if exists "own_reminder_prefs" on trip_reminder_prefs;
+create policy "own_reminder_prefs" on trip_reminder_prefs for all to authenticated
+  using (user_id = auth.uid() and public.is_trip_member(trip_id))
+  with check (user_id = auth.uid() and public.is_trip_member(trip_id));
+grant select, insert, update, delete on trip_reminder_prefs to authenticated;
+grant all on trip_reminder_prefs to service_role;
+
+-- Which person has already been reminded about which event, so a repeat run of
+-- the reminder job doesn't notify twice. Only the server (service role) uses it.
+create table if not exists event_reminders_user_sent (
+  attraction_id uuid not null references attractions(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  sent_at timestamptz not null default now(),
+  primary key (attraction_id, user_id)
+);
+alter table event_reminders_user_sent enable row level security;
+-- Members can clear these (the app does when an event is moved); the reminder
+-- job itself uses the service role, which bypasses these rules.
+drop policy if exists "member_all" on event_reminders_user_sent;
+create policy "member_all" on event_reminders_user_sent for all to authenticated
+  using (exists (select 1 from attractions a where a.id = attraction_id and public.is_trip_member(a.trip_id)))
+  with check (exists (select 1 from attractions a where a.id = attraction_id and public.is_trip_member(a.trip_id)));
+grant select, insert, update, delete on event_reminders_user_sent to authenticated;
+grant all on event_reminders_user_sent to service_role;
+
+-- Tickets and documents that belong to the whole trip rather than one event.
+-- The files themselves live in the "tickets" storage bucket under trip-<trip id>/.
+create table if not exists trip_documents (
+  id uuid primary key default gen_random_uuid(),
+  trip_id uuid not null references trips(id) on delete cascade,
+  url text not null,
+  created_by uuid default auth.uid() references auth.users(id) on delete set null,
+  created_at timestamptz not null default now()
+);
+alter table trip_documents enable row level security;
+drop policy if exists "member_all" on trip_documents;
+create policy "member_all" on trip_documents for all to authenticated
+  using (public.is_trip_member(trip_id))
+  with check (public.is_trip_member(trip_id));
+grant select, insert, update, delete on trip_documents to authenticated;
+grant all on trip_documents to service_role;

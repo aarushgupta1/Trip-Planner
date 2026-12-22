@@ -1,6 +1,5 @@
 'use client';
 
-import dynamic from 'next/dynamic';
 import {
   DndContext,
   DragEndEvent,
@@ -21,6 +20,7 @@ import { useTrip } from './TripProvider';
 import { canSeeAttraction } from '@/lib/visibility';
 import type { TripPerson } from '@/app/trips/actions';
 import type { HomeWeather } from '@/app/trips/extras';
+import { setTempUnit, toUnit, useTempUnit } from '@/lib/tempUnit';
 import { DayWeather, HourlyWeather, feelsNote, weatherCodeInfo, weatherKindLabel } from '@/lib/weather';
 import { getDayHourly, getTripTravelSegments } from '@/app/trips/extras';
 import { getWordOfDay } from '@/lib/wordOfDay';
@@ -55,7 +55,6 @@ import EditModal from './EditModal';
 import CreateModal from './CreateModal';
 import GuidePanel from './GuidePanel';
 import AeroPlaneIcon from './AeroPlaneIcon';
-import PackingPanel from './PackingPanel';
 import MemoriesPanel from './MemoriesPanel';
 import { getUnseenPhotoCount, markPhotosSeen } from '@/app/photos/actions';
 import SlideIn from './SlideIn';
@@ -63,12 +62,12 @@ import type { GuideSuggestion } from '@/lib/guide';
 import NotificationsMenu from './NotificationsMenu';
 import FlightPathIcon from './FlightPathIcon';
 import TimeLabels from './TimeLabels';
-import { Pencil, PanelLeftOpen, WifiOff, CalendarDays, ArrowRight, ChevronDown, Clock, Luggage, Camera, Plane, Map as MapIcon } from 'lucide-react';
+import TodayScreen from './TodayScreen';
+import { X, Pencil, PanelLeftOpen, WifiOff, CalendarDays, ArrowRight, ChevronDown, Clock, Luggage, Camera, Plane, ListChecks } from 'lucide-react';
 
 // Leaflet touches `window`/`document` at import time, so it can only ever
 // load on the client — ssr: false keeps it (and its CSS) out of the server
 // render entirely instead of crashing it.
-const MapView = dynamic(() => import('./MapView'), { ssr: false });
 
 function pageForDate(dates: string[], date: string, daysPerPage: number): number {
   const idx = dates.indexOf(date);
@@ -126,7 +125,103 @@ function HourlyCityPicker({ value, options, onChange }: { value: string; options
 
 // Your start or end city on the first/last day, with its high/low whenever
 // there's a forecast or recording for it.
+// °F / °C, remembered on this device.
+function TempToggle() {
+  const unit = useTempUnit();
+  return (
+    <div className="flex shrink-0 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-0.5 text-[11px] font-semibold" role="group" aria-label="Temperature unit">
+      {(['F', 'C'] as const).map((u) => (
+        <button
+          key={u}
+          onClick={() => setTempUnit(u)}
+          aria-pressed={unit === u}
+          className={['rounded-md px-1.5 py-0.5 transition-colors', unit === u ? 'bg-blue-600 text-white' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800'].join(' ')}
+        >
+          °{u}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+const TRIP_PAD_KEY = '0001-01-01';
+
+// One notepad for the whole trip, pinned bottom right. On wider screens it opens
+// as a small card; on phones as a bottom sheet, like Photos and Aero.
+function TravelPad({ value, onChange, onCommit, right, bottom, onSize, otherPanelOpen }: { otherPanelOpen: boolean; value: string; onChange: (v: string) => void; onCommit: (v: string) => void; right: number; bottom: number; onSize: (key: string, right: number, bottom: number) => void }) {
+  const [open, setOpen] = useState(false);
+  // What's in the box while you type. Other people's edits arrive through `value`
+  // and replace it, except while your cursor is in the box (so it never jumps).
+  const [draft, setDraft] = useState(value);
+  const focused = useRef(false);
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (!focused.current) setDraft(value);
+  }, [value]);
+  const type = (v: string) => {
+    setDraft(v);
+    onChange(v);
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => onCommit(v), 700); // saved as you go, so others see it
+  };
+  // Opening Aero, Photos or Lodgings tucks the pad away so sheets never stack.
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (otherPanelOpen) setOpen(false);
+  }, [otherPanelOpen]);
+  const close = () => { if (saveTimer.current) clearTimeout(saveTimer.current); onCommit(draft); setOpen(false); };
+  const box = (autoFocus: boolean) => (
+    <textarea
+      autoFocus={autoFocus}
+      value={draft}
+      onChange={(e) => type(e.target.value)}
+      onFocus={() => { focused.current = true; }}
+      onBlur={(e) => { focused.current = false; if (saveTimer.current) clearTimeout(saveTimer.current); onCommit(e.target.value); }}
+      rows={8}
+      placeholder="Notes for the whole trip…"
+      // 16px on phones keeps iOS from zooming the page when you tap in.
+      className="w-full resize-none rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-2 text-xs max-sm:text-base leading-relaxed text-gray-700 outline-none placeholder:text-xs focus:ring-2 focus:ring-blue-500 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 max-sm:h-full max-sm:min-h-0"
+    />
+  );
+  return (
+    <>
+      <div className="fixed z-40 flex flex-col items-end gap-2 max-sm:!right-3" style={{ right, bottom }}>
+        {open && (
+          <div className="max-sm:hidden w-72 rounded-2xl border border-gray-200 bg-white p-3 shadow-xl dark:border-gray-700 dark:bg-gray-900">
+            <div className="mb-1.5 flex items-center justify-between">
+              <span className="text-xs font-semibold text-gray-700 dark:text-gray-200">Travelpad</span>
+              <button onClick={close} aria-label="Close travelpad" className="rounded p-0.5 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"><X size={14} /></button>
+            </div>
+            {box(true)}
+          </div>
+        )}
+        <button
+          onClick={() => (open ? close() : setOpen(true))}
+          aria-expanded={open}
+          className="flex items-center gap-1.5 rounded-full border border-gray-200 bg-white px-3.5 py-2 text-xs font-semibold text-gray-600 shadow-md transition-transform hover:scale-105 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300"
+          title="Trip notes"
+        >
+          <Pencil size={12} />
+          Travelpad
+          {draft.trim() && <span className="h-1.5 w-1.5 rounded-full bg-blue-600" aria-hidden />}
+        </button>
+      </div>
+      <div className="sm:hidden">
+        <SlideIn open={open} label="Travelpad" storageKey="travelpad" defaultWidth={320} minWidth={280} onSize={onSize}>
+          <div className="flex items-center justify-between border-b border-gray-100 px-4 py-3 dark:border-gray-800">
+            <h2 className="text-sm font-bold text-gray-900 dark:text-gray-100">Travelpad</h2>
+            <button onClick={close} aria-label="Close travelpad" className="rounded-lg p-1 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"><X size={18} /></button>
+          </div>
+          <div className="min-h-0 flex-1 p-3">{box(false)}</div>
+        </SlideIn>
+      </div>
+    </>
+  );
+}
+
 function HomeChip({ name, weather, label, arriving = false }: { name: string; weather: DayWeather | null; label: string; arriving?: boolean }) {
+  const unit = useTempUnit();
   const info = weather ? weatherCodeInfo(weather.code) : null;
   return (
     <div className="mt-1 flex flex-col items-center gap-0.5">
@@ -140,29 +235,26 @@ function HomeChip({ name, weather, label, arriving = false }: { name: string; we
       {weather && info && (
         <div className="flex items-center justify-center gap-1 text-[10px] text-gray-500 dark:text-gray-400" title={`${info.label} — ${name} (${weatherKindLabel(weather.kind)})`}>
           <span>{info.icon}</span>
-          <span className="font-medium">{weather.high}°</span>
-          <span className="text-gray-300 dark:text-gray-600">/{weather.low}°</span>
+          <span className="font-medium">{toUnit(weather.high, unit)}°</span>
+          <span className="text-gray-300 dark:text-gray-600">/{toUnit(weather.low, unit)}°</span>
         </div>
       )}
-      {weather && feelsNote(weather) && (
-        <div className="text-[9px] text-gray-400 dark:text-gray-500" title="What the temperature actually feels like, with wind and humidity">{feelsNote(weather)}</div>
+      {weather && feelsNote(weather, unit) && (
+        <div className="text-[9px] text-gray-400 dark:text-gray-500" title="What the temperature actually feels like, with wind and humidity">({feelsNote(weather, unit)})</div>
       )}
     </div>
   );
 }
 
 function DayHeader({
-  date, homeWeather, note, onNoteChange, onNoteCommit, weather, onOpenMap, onOpenHourly, hourlyActive, hourlyLoading, dimmed, readOnly, isToday, prevDate,
+  date, homeWeather, weather, corner, onOpenHourly, hourlyActive, hourlyLoading, dimmed, readOnly, isToday, prevDate,
 }: {
   date: string;
   homeWeather?: HomeWeather;
   // The day before this one on screen (undefined for the first visible day).
   prevDate?: string;
-  note: string;
-  onNoteChange: (v: string) => void;
-  onNoteCommit: (v: string) => void;
   weather?: DayWeather[];
-  onOpenMap: () => void;
+  corner?: React.ReactNode; // tucked into the top-right of this day's header
   onOpenHourly: (city?: string) => void; // city = cityKey, when the day has several
   hourlyActive: boolean;
   hourlyLoading: boolean;
@@ -171,7 +263,7 @@ function DayHeader({
   isToday: boolean;
 }) {
   const { weekday, monthDay } = formatDate(date);
-  const [editing, setEditing] = useState(false);
+  const unit = useTempUnit();
   // On a day spent in more than one place, "Hourly weather" first asks which.
   const [choosingCity, setChoosingCity] = useState(false);
   const chooserRef = useRef<HTMLDivElement>(null);
@@ -212,11 +304,12 @@ function DayHeader({
   return (
     <div
       className={[
-        'flex-1 border-l border-gray-100 dark:border-gray-800 first:border-l-0 flex flex-col transition-opacity duration-200',
+        'relative flex-1 border-l border-gray-100 dark:border-gray-800 first:border-l-0 flex flex-col transition-opacity duration-200',
         dimmed ? 'opacity-35' : '',
         isToday ? 'bg-blue-50/60 dark:bg-blue-950/30 border-t-2 border-t-red-600 dark:border-t-red-500' : '',
       ].join(' ')}
     >
+      {corner && <div className="absolute right-1 top-1 z-10">{corner}</div>}
       <div className="text-center pt-2 pb-1 px-1">
         <div className={['text-[10px] font-bold uppercase tracking-wider', isToday ? 'text-red-600 dark:text-red-400' : 'text-gray-400 dark:text-gray-500'].join(' ')}>
           {isToday ? 'Today' : weekday}
@@ -259,11 +352,11 @@ function DayHeader({
                     >
                       <div className="flex items-center justify-center gap-1">
                         <span>{icon}</span>
-                        <span className="font-medium">{cityWeather.high}°</span>
-                        <span className="text-gray-300 dark:text-gray-600">/{cityWeather.low}°</span>
+                        <span className="font-medium">{toUnit(cityWeather.high, unit)}°</span>
+                        <span className="text-gray-300 dark:text-gray-600">/{toUnit(cityWeather.low, unit)}°</span>
                       </div>
-                      {feelsNote(cityWeather) && (
-                        <div className="text-[9px] text-gray-400 dark:text-gray-500" title="What the temperature actually feels like, with wind and humidity">{feelsNote(cityWeather)}</div>
+                      {feelsNote(cityWeather, unit) && (
+                        <div className="text-[9px] text-gray-400 dark:text-gray-500" title="What the temperature actually feels like, with wind and humidity">({feelsNote(cityWeather, unit)})</div>
                       )}
                     </div>
                   );
@@ -331,44 +424,6 @@ function DayHeader({
           </div>
         )}
       </div>
-      <div className="px-1.5 pb-1.5">
-        {/* Map for just this day */}
-        <button
-          onClick={onOpenMap}
-          className="mb-0.5 flex w-full items-center gap-1 rounded px-1.5 py-0.5 text-left text-[9px] font-medium text-gray-400 hover:bg-gray-100 hover:text-gray-600 dark:text-gray-500 dark:hover:bg-gray-800 dark:hover:text-gray-300 transition-colors"
-          title="See this day on a map"
-        >
-          <MapIcon size={9} />
-          See this day on a map
-        </button>
-        {editing ? (
-          <textarea
-            autoFocus
-            value={note}
-            onChange={(e) => onNoteChange(e.target.value)}
-            onBlur={(e) => { setEditing(false); onNoteCommit(e.target.value); }}
-            rows={2}
-            placeholder="Travelpad for this day…"
-            className="w-full text-[9px] text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-800 border border-blue-200 dark:border-blue-800 rounded px-1.5 py-1 outline-none resize-none leading-tight placeholder-gray-300 dark:placeholder-gray-600 shadow-sm"
-          />
-        ) : (
-          <button
-            onClick={() => !readOnly && setEditing(true)}
-            disabled={readOnly}
-            className="group w-full text-left text-[9px] leading-tight rounded px-1.5 py-0.5 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors disabled:cursor-default disabled:hover:bg-transparent"
-          >
-            {note && (
-              <span className="text-gray-500 dark:text-gray-400 whitespace-pre-wrap block mb-0.5">{note}</span>
-            )}
-            {!readOnly && (
-              <span className="flex items-center gap-1 text-gray-300 dark:text-gray-600 italic group-hover:text-gray-400 dark:group-hover:text-gray-500 transition-colors">
-                <Pencil size={8} />
-                Travelpad
-              </span>
-            )}
-          </button>
-        )}
-      </div>
     </div>
   );
 }
@@ -424,8 +479,6 @@ export default function CalendarBoard({
   >(null);
   const [currentPage, setCurrentPage] = useState(0);
   const [createSlot, setCreateSlot] = useState<{ date: string; time: string } | null>(null);
-  // The day whose map is open (null = closed).
-  const [mapDate, setMapDate] = useState<string | null>(null);
   // The day whose hourly weather is open (null = closed).
   const [hourlyDate, setHourlyDate] = useState<string | null>(null);
   const [hourly, setHourly] = useState<HourlyWeather[] | null>(null);
@@ -433,7 +486,6 @@ export default function CalendarBoard({
   const [hourlyCity, setHourlyCity] = useState<string | null>(null);
   const hourlyRequest = useRef<string | null>(null);
   const [showGuide, setShowGuide] = useState(false);
-  const [showPacking, setShowPacking] = useState(false);
   const [showMemories, setShowMemories] = useState(false);
   // Photos other people added since you last opened Photos (the badge).
   const [newPhotos, setNewPhotos] = useState(0);
@@ -456,6 +508,8 @@ export default function CalendarBoard({
   const onPanelSize = useCallback((key: string, r: number, b: number) => {
     setDocks((d) => (d[key]?.r === r && d[key]?.b === b ? d : { ...d, [key]: { r, b } }));
   }, []);
+  // The lodgings sheet is phone-only, so it never takes room from the right.
+  const onSheetSize = useCallback((key: string, _r: number, b: number) => onPanelSize(key, 0, b), [onPanelSize]);
   const dockRight = Math.max(0, ...Object.values(docks).map((d) => d.r));
   const dockBottom = Math.max(0, ...Object.values(docks).map((d) => d.b));
   const dockRightRef = useRef(0);
@@ -469,9 +523,10 @@ export default function CalendarBoard({
   const scrollRef = useRef<HTMLDivElement>(null);
   const [, startTransition] = useTransition();
   const isOnline = useOnlineStatus();
-  const { trip, dates: TRIP_DATES, nextDate, homeShiftMinutes } = useTrip();
+  const { trip, dates: TRIP_DATES, nextDate, homeShiftMinutes, getCitiesForDate } = useTrip();
   // Travel times are first loaded with the page. After that, they're re-read
   // whenever the timed events change, so new or moved events get times too.
+  const [showToday, setShowToday] = useState(false);
   const [liveSegments, setLiveSegments] = useState<Record<string, TravelSegment> | null>(null);
   const segmentsSig = attractions
     .filter((a) => a.scheduled_date && a.start_time)
@@ -717,14 +772,19 @@ export default function CalendarBoard({
     setPendingDeletes((prev) => [...prev, { id: deleted.id, kind: 'hotel', name: deleted.name, data: deleted, timeoutId }]);
   };
 
-  const updateDayNote = (date: string, text: string) => {
-    setDayNotes((prev) => ({ ...prev, [date]: text }));
-  };
-
-  const commitDayNote = (date: string, text: string) => {
+  // One travelpad for the whole trip, stored as a note under a fixed date key.
+  // Notes written on individual days before are shown here too until the pad is edited.
+  const legacyPad = Object.entries(dayNotes)
+    .filter(([d, n]) => d !== TRIP_PAD_KEY && n.trim())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([d, n]) => `${formatDate(d).monthDay}: ${n.trim()}`)
+    .join('\n');
+  const padText = dayNotes[TRIP_PAD_KEY] ?? legacyPad;
+  const updatePad = (text: string) => setDayNotes((prev) => ({ ...prev, [TRIP_PAD_KEY]: text }));
+  const commitPad = (text: string) => {
     startTransition(async () => {
       try {
-        await upsertDayNoteOffline(trip.id, date, text, getEditorName());
+        await upsertDayNoteOffline(trip.id, TRIP_PAD_KEY, text, getEditorName());
       } catch {
         setToastMsg("Couldn't save your travelpad — check your connection and try again.");
       }
@@ -1008,24 +1068,18 @@ export default function CalendarBoard({
         onDragEnd={handleDragEnd}
       >
         <div className="flex h-full overflow-hidden bg-white dark:bg-gray-900 relative">
-          {/* Backdrop for mobile sidebar */}
-          {sidebarOpen && (
-            <div
-              className="sm:hidden absolute inset-0 z-40 bg-black/30"
-              onClick={() => setSidebarOpen(false)}
-            />
-          )}
-
-          {/* Sidebar: always visible on sm+, overlay on mobile */}
-          <div className={[
-            'z-50 sm:z-auto h-full sm:static absolute top-0 left-0 transition-transform duration-200',
-            sidebarOpen ? 'translate-x-0' : '-translate-x-full sm:translate-x-0',
-          ].join(' ')}>
+          {/* Sidebar: a fixed column on wider screens. On phones the same content
+              opens as a bottom sheet instead (below), like Aero and Photos. */}
+          <div className="hidden sm:block h-full">
             <HotelsSidebar
               hotels={hotels}
+              tripId={trip.id}
+              attractions={attractions}
+              canUpload={isOnline}
+              onTicketAdded={(id, url) => setAttractions((prev) => prev.map((a) => (a.id === id ? { ...a, ticket_urls: [...(a.ticket_urls ?? []), url] } : a)))}
+              onOpenEvent={(a) => { if (a.scheduled_date) setCurrentPage(pageForDate(TRIP_DATES, a.scheduled_date, daysPerPage)); setEditingAttraction(a); setSidebarOpen(false); }}
               onAddHotel={() => { setHotelModalState({ mode: 'add' }); setSidebarOpen(false); }}
               onHotelClick={(hotel) => { setHotelModalState({ mode: 'edit', hotel }); setSidebarOpen(false); }}
-              onClose={() => setSidebarOpen(false)}
               readOnly={false}
             />
           </div>
@@ -1040,7 +1094,7 @@ export default function CalendarBoard({
               {/* A thought bubble, with the little trail of bubbles heading for the corner. */}
               <div className="memory-bubble relative">
                 <button
-                  onClick={() => { setShowMemories((v) => !v); setShowPacking(false); setShowGuide(false); setSidebarOpen(false); }}
+                  onClick={() => { setShowMemories((v) => !v); setShowGuide(false); setSidebarOpen(false); }}
                   className="memory-bubble-body flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-blue-900 transition-transform hover:scale-105 active:scale-95"
                   title="Trip photos"
                 >
@@ -1061,6 +1115,7 @@ export default function CalendarBoard({
               </div>
               <SyncStatus sync={sync} isOnline={isOnline} />
             </div>
+            <TravelPad value={padText} onChange={updatePad} onCommit={commitPad} right={20 + dockRight} bottom={40 + dockBottom} onSize={onSheetSize} otherPanelOpen={showGuide || showMemories || sidebarOpen} />
             {!isOnline && (
               <div className="flex items-center justify-center gap-2 bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200 dark:border-amber-800 px-3 py-1.5 text-amber-800 dark:text-amber-300 text-xs shrink-0">
                 <WifiOff size={13} className="shrink-0" />
@@ -1118,19 +1173,11 @@ export default function CalendarBoard({
             <div className="flex items-center bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 px-2 py-1.5 shrink-0">
               {/* Sidebar toggle — only useful on mobile since sidebar is always visible on desktop */}
               <button
-                onClick={() => { setSidebarOpen((o) => !o); setShowPacking(false); setShowMemories(false); setShowGuide(false); }}
+                onClick={() => { setSidebarOpen((o) => !o); setShowMemories(false); setShowGuide(false); }}
                 className="sm:hidden p-2.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 active:bg-gray-200 dark:active:bg-gray-700 text-gray-500 dark:text-gray-400 transition-colors"
-                title="Lodgings"
+                title="Lodgings and documents"
               >
                 <PanelLeftOpen size={20} />
-              </button>
-              <button
-                onClick={() => { setShowPacking((v) => !v); setShowMemories(false); setShowGuide(false); setSidebarOpen(false); }}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 text-xs font-semibold transition-colors"
-                title="Your packing list"
-              >
-                <Luggage size={13} />
-                <span className="hidden sm:inline">Packing list</span>
               </button>
 
               {/* Navigation — centered */}
@@ -1158,7 +1205,7 @@ export default function CalendarBoard({
 
               <div className="flex items-center gap-1">
                 <button
-                  onClick={() => { setShowGuide((v) => !v); setShowPacking(false); setShowMemories(false); setSidebarOpen(false); }}
+                  onClick={() => { setShowGuide((v) => !v); setShowMemories(false); setSidebarOpen(false); }}
                   className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-blue-600/40 text-blue-600 hover:bg-blue-600/10 text-xs font-semibold transition-colors"
                   title="Ask Aero: questions and ideas for this trip"
                 >
@@ -1169,8 +1216,18 @@ export default function CalendarBoard({
                 {/* Jump to today — only relevant while the trip is actually underway */}
                 {now && TRIP_DATES.includes(now.date) && (
                   <button
+                    onClick={() => setShowToday(true)}
+                    className="sm:hidden flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-300 text-xs font-semibold"
+                    title="What's left today"
+                  >
+                    <ListChecks size={13} />
+                    Today
+                  </button>
+                )}
+                {now && TRIP_DATES.includes(now.date) && (
+                  <button
                     onClick={() => setCurrentPage(pageForDate(TRIP_DATES, now.date, daysPerPage))}
-                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-300 text-xs font-semibold hover:bg-blue-100 dark:hover:bg-blue-900/60 transition-colors"
+                    className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-300 text-xs font-semibold hover:bg-blue-100 dark:hover:bg-blue-900/60 transition-colors"
                     title="Jump to today"
                   >
                     <CalendarDays size={13} />
@@ -1208,16 +1265,13 @@ export default function CalendarBoard({
                   key={date}
                   date={date}
                   prevDate={TRIP_DATES[currentPage * daysPerPage + i - 1]}
-                  note={dayNotes[date] ?? ''}
                   weather={weather[date]}
                   homeWeather={homeWeather}
-                  onOpenMap={() => setMapDate(date)}
+                  corner={i === visibleDates.length - 1 ? <TempToggle /> : undefined}
                   onOpenHourly={(city) => toggleHourly(date, city)}
                   hourlyActive={hourlyVisible && hourlyDate === date}
                   hourlyLoading={hourlyVisible && hourlyDate === date && !hourly}
                   dimmed={hourlyVisible && hourlyDate !== date}
-                  onNoteChange={(v) => updateDayNote(date, v)}
-                  onNoteCommit={(v) => commitDayNote(date, v)}
                   readOnly={false}
                   isToday={date === now?.date}
                 />
@@ -1318,9 +1372,39 @@ export default function CalendarBoard({
         />
       )}
 
-      <SlideIn open={showPacking} label="Packing list" storageKey="packing" defaultWidth={520} minWidth={440} onSize={onPanelSize}>
-        <PackingPanel tripId={trip.id} onClose={() => setShowPacking(false)} />
-      </SlideIn>
+      {showToday && now && (
+        <TodayScreen
+          date={now.date}
+          nowMinutes={now.minutes}
+          attractions={attractions}
+          travelSegments={liveSegments ?? travelSegments}
+          travelModes={travelModes}
+          cityName={getCitiesForDate(now.date).map((c) => c.name).join(' + ') || null}
+          onOpen={(a) => { setShowToday(false); setEditingAttraction(a); }}
+          onShowOnCalendar={() => { setShowToday(false); setCurrentPage(pageForDate(TRIP_DATES, now.date, daysPerPage)); }}
+          onClose={() => setShowToday(false)}
+        />
+      )}
+
+
+
+      <div className="sm:hidden">
+        <SlideIn open={sidebarOpen} label="Lodgings and documents" storageKey="lodging" defaultWidth={320} minWidth={280} onSize={onSheetSize}>
+            <HotelsSidebar
+              sheet
+              hotels={hotels}
+              tripId={trip.id}
+              attractions={attractions}
+              canUpload={isOnline}
+              onTicketAdded={(id, url) => setAttractions((prev) => prev.map((a) => (a.id === id ? { ...a, ticket_urls: [...(a.ticket_urls ?? []), url] } : a)))}
+              onOpenEvent={(a) => { if (a.scheduled_date) setCurrentPage(pageForDate(TRIP_DATES, a.scheduled_date, daysPerPage)); setEditingAttraction(a); setSidebarOpen(false); }}
+              onAddHotel={() => { setHotelModalState({ mode: 'add' }); setSidebarOpen(false); }}
+              onHotelClick={(hotel) => { setHotelModalState({ mode: 'edit', hotel }); setSidebarOpen(false); }}
+              onClose={() => setSidebarOpen(false)}
+              readOnly={false}
+            />
+        </SlideIn>
+      </div>
 
       <SlideIn open={showMemories} label="Photos" storageKey="memories" defaultWidth={460} minWidth={360} onSize={onPanelSize}>
         <MemoriesPanel tripId={trip.id} onClose={() => setShowMemories(false)} />
@@ -1335,6 +1419,7 @@ export default function CalendarBoard({
           onAddSuggestion={setGuideSuggestion}
           onEventsAdded={handleGuideAdded}
           onEventRemoved={(id) => setAttractions((prev) => prev.filter((a) => a.id !== id))}
+          onEventUpdated={handleAttractionUpdated}
           onClose={() => setShowGuide(false)}
         />
       </SlideIn>
@@ -1354,15 +1439,6 @@ export default function CalendarBoard({
             setCreateSlot(null);
             setGuideSuggestion(null);
           }}
-        />
-      )}
-
-      {mapDate && (
-        <MapView
-          attractions={attractions}
-          hotels={hotels}
-          initialDate={mapDate}
-          onClose={() => setMapDate(null)}
         />
       )}
 

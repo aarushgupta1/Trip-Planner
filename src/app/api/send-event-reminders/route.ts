@@ -8,7 +8,8 @@ import { formatTime } from '@/lib/utils';
 // Not a page — always run this fresh, never statically cached.
 export const dynamic = 'force-dynamic';
 
-const REMINDER_MINUTES = 30;
+// Everyone is reminded 30 minutes before an event; it isn't configurable.
+const LEAD_MINUTES = 30;
 
 // This runs from a cron job with nobody signed in, so it has to use the
 // service-role key (server-only, bypasses Row Level Security) to see every
@@ -67,6 +68,14 @@ function ownerOf(a: AttractionRow): string {
   return trip?.owner_id ?? '';
 }
 
+// Minutes from now (in the trip's own time) until the event starts. Works across
+// midnight, so a 12:10 AM event is still reminded at 11:40 PM the evening before.
+function minutesUntilStart(a: AttractionRow, timezone: string): number {
+  const now = getNowInZone(timezone);
+  const days = Math.round((Date.parse(a.scheduled_date + 'T00:00:00Z') - Date.parse(now.date + 'T00:00:00Z')) / 86_400_000);
+  return days * 1440 + timeToMinutes(a.start_time) - now.minutes;
+}
+
 async function handleReminders(request: NextRequest) {
   if (!isAuthorized(request)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -107,32 +116,28 @@ async function handleReminders(request: NextRequest) {
   const upcoming = ((attractions ?? []) as unknown as AttractionRow[]).filter((a) => {
     const trip = Array.isArray(a.trips) ? a.trips[0] : a.trips;
     if (!trip || !trip.owner_id) return false; // unclaimed trips have nobody to notify
-    const now = getNowInZone(trip.timezone);
-    if (a.scheduled_date !== now.date) return false;
-    const minutesUntil = timeToMinutes(a.start_time) - now.minutes;
-    return minutesUntil >= 0 && minutesUntil <= REMINDER_MINUTES;
+    return minutesUntilStart(a, trip.timezone) <= LEAD_MINUTES && minutesUntilStart(a, trip.timezone) >= 0;
   });
 
   if (upcoming.length === 0) {
     return NextResponse.json({ checked: 0, reminded: 0, pushesSent: 0 });
   }
 
-  const { data: alreadySent } = await supabase
-    .from('event_reminders_sent')
-    .select('attraction_id')
-    .in('attraction_id', upcoming.map((a) => a.id));
-  const alreadySentIds = new Set((alreadySent ?? []).map((r) => r.attraction_id as string));
-
-  const toRemind = upcoming.filter((a) => !alreadySentIds.has(a.id));
-  if (toRemind.length === 0) {
-    return NextResponse.json({ checked: upcoming.length, reminded: 0, pushesSent: 0 });
-  }
+  // Already reminded: either before reminders became per-person (everyone on
+  // the event was notified together) or individually since.
+  const ids = upcoming.map((a) => a.id);
+  const [{ data: sentAll }, { data: sentUser }] = await Promise.all([
+    supabase.from('event_reminders_sent').select('attraction_id').in('attraction_id', ids),
+    supabase.from('event_reminders_user_sent').select('attraction_id, user_id').in('attraction_id', ids),
+  ]);
+  const sentToEveryone = new Set((sentAll ?? []).map((r) => r.attraction_id as string));
+  const sentToUser = new Set((sentUser ?? []).map((r) => `${r.attraction_id}:${r.user_id}`));
 
   // Everyone on each trip: its owner plus any invited members.
-  const tripIds = [...new Set(toRemind.map((a) => a.trip_id))];
+  const tripIds = [...new Set(upcoming.map((a) => a.trip_id))];
   const { data: memberRows } = await supabase.from('trip_members').select('trip_id, user_id').in('trip_id', tripIds);
   const recipientsByTrip = new Map<string, Set<string>>();
-  for (const a of toRemind) {
+  for (const a of upcoming) {
     const set = recipientsByTrip.get(a.trip_id) ?? new Set<string>();
     set.add(ownerOf(a));
     recipientsByTrip.set(a.trip_id, set);
@@ -154,16 +159,26 @@ async function handleReminders(request: NextRequest) {
   const subs = (subscriptions ?? []) as SubscriptionRow[];
   const invalidSubscriptionIds = new Set<string>();
   let pushesSent = 0;
+  let reminded = 0;
 
-  for (const attraction of toRemind) {
+  for (const attraction of upcoming) {
+    if (sentToEveryone.has(attraction.id)) continue;
+    // People on the trip who haven't been told yet.
+    const due = [...(recipientsByTrip.get(attraction.trip_id) ?? [])].filter((userId) => {
+      if (attraction.visible_to && !attraction.visible_to.includes(userId)) return false;
+      return !sentToUser.has(`${attraction.id}:${userId}`);
+    });
+    if (due.length === 0) continue;
+
     const title = `Starting soon: ${attraction.name}`;
     const body = attraction.location
       ? `Starts at ${formatTime(attraction.start_time)} — ${attraction.location}`
       : `Starts at ${formatTime(attraction.start_time)}`;
     const payload = JSON.stringify({ title, body, tag: `event-${attraction.id}`, url: `/trips/${attraction.trip_id}` });
+    const dueSet = new Set(due);
 
     await Promise.all(
-      subs.filter((sub) => recipientsByTrip.get(attraction.trip_id)?.has(sub.user_id) && (!attraction.visible_to || attraction.visible_to.includes(sub.user_id))).map(async (sub) => {
+      subs.filter((sub) => dueSet.has(sub.user_id)).map(async (sub) => {
         try {
           await webpush.sendNotification(
             { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
@@ -180,10 +195,10 @@ async function handleReminders(request: NextRequest) {
       })
     );
 
-    // Marked as handled regardless of individual push failures above — the
-    // reminder cycle for this attraction has been attempted; we don't want
-    // to keep retrying it every cron tick until its start time passes.
-    await supabase.from('event_reminders_sent').insert({ attraction_id: attraction.id });
+    // Marked as handled regardless of individual push failures above — we
+    // don't want to keep retrying every cron tick until the start time passes.
+    await supabase.from('event_reminders_user_sent').insert(due.map((userId) => ({ attraction_id: attraction.id, user_id: userId })));
+    reminded++;
   }
 
   if (invalidSubscriptionIds.size > 0) {
@@ -192,7 +207,7 @@ async function handleReminders(request: NextRequest) {
 
   return NextResponse.json({
     checked: upcoming.length,
-    reminded: toRemind.length,
+    reminded,
     pushesSent,
     subscriptionsPruned: invalidSubscriptionIds.size,
   });

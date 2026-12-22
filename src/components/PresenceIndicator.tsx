@@ -83,15 +83,13 @@ export default function PresenceIndicator({ tripId, userId, name }: { tripId: st
 
       {open && (
         <div className="absolute right-0 top-full mt-1.5 z-50 min-w-[150px] bg-white dark:bg-gray-900 rounded-xl shadow-xl border border-gray-200 dark:border-gray-700 py-1.5 px-1">
-          {isAlone && <p className="px-2.5 py-1 text-xs text-gray-400 dark:text-gray-500 whitespace-nowrap">Just you right now</p>}
-          {!isAlone &&
-            sorted.map((p) => (
+          {sorted.map((p) => (
               <div key={p.userId} className="flex items-center gap-2 px-2.5 py-1 text-xs text-gray-600 dark:text-gray-300 whitespace-nowrap">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
                 {p.name}
                 {p.userId === userId && <span className="text-gray-400">(you)</span>}
               </div>
-            ))}
+          ))}
         </div>
       )}
     </div>

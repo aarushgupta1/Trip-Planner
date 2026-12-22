@@ -67,6 +67,11 @@ function at(rp: Replay, p: number): { pos: [number, number]; ahead: [number, num
   return { pos, ahead: b.pos, upTo: [...s.slice(0, i).map((x) => x.pos), pos] };
 }
 
+// The plane icon from the Ask Aero button, as a drawable path (24 × 24 units).
+const PLANE_D = ('M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.2.4c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.4-.2c.4-.3.6-.7.5-1.2z');
+let planePath: Path2D | null = null; // made on first use: Path2D doesn't exist during server rendering
+const getPlanePath = () => (planePath ??= new Path2D(PLANE_D));
+
 // Compass heading (degrees clockwise from north) from one point toward another.
 function bearingDeg(a: [number, number], b: [number, number]): number {
   const R = Math.PI / 180;
@@ -142,6 +147,10 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
     let camMix = 0;
     let wasReplaying = false;
     let lastRot: [number, number] = [view.current.rot[0], view.current.rot[1]];
+    // Kept for the moment after a flight ends, so the plane and its label fade out
+    // with the camera instead of vanishing.
+    let lastFlight: { pos: [number, number]; ahead: [number, number] } | null = null;
+    const wrap180 = (deg: number) => ((deg + 540) % 360) - 180;
 
     const resize = () => {
       const w = box.clientWidth;
@@ -178,6 +187,7 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
         const elapsed = performance.now() - rp.startedAt;
         progress = reduce ? 1 : Math.min(1, elapsed / rp.duration);
         flight = at(rp, progress);
+        lastFlight = { pos: flight.pos, ahead: flight.ahead };
         // Heading: where the route goes next, smoothed so turns feel like banking.
         const ahead = at(rp, Math.min(1, progress + 0.004)).pos;
         const want = geoDistance(flight.pos, ahead) > 1e-5 ? bearingDeg(flight.pos, ahead) : heading;
@@ -186,25 +196,23 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
         heading = (heading + dh * 0.05 + 360) % 360;
         bank = bank * 0.93 + Math.max(-28, Math.min(28, dh * 1.4)) * 0.07;
         planeRot = [-flight.pos[0], -flight.pos[1]];
-        // Zoom: low and close at the cities, climbing between them.
-        let alt = 0;
-        for (let i = 0; i < rp.stops.length - 1; i++) {
-          const s0 = rp.stops[i].u; const s1 = rp.stops[i + 1].u;
-          if (progress >= s0 && progress <= s1 && s1 > s0) { alt = Math.sin(Math.PI * ((progress - s0) / (s1 - s0))); break; }
-        }
-        const zoom = 2.1 - 0.8 * alt;
+        // Zoom: one steady, fairly close level for the whole flight.
+        const zoom = 2.0;
         v.scale += (zoom - v.scale) * 0.04;
         if (progress >= 1) {
           rp.holdUntil ??= performance.now() + 2400;
           if (performance.now() > rp.holdUntil) { replay.current = null; setReplaying(null); v.spinning = !reduce; v.scaleTarget = v.beforeReplay; }
         }
       } else if (v.target) {
-        v.rot = [v.rot[0] + (v.target[0] - v.rot[0]) * 0.05, v.rot[1] + (v.target[1] - v.rot[1]) * 0.05];
-        if (Math.abs(v.target[0] - v.rot[0]) < 0.05 && Math.abs(v.target[1] - v.rot[1]) < 0.05) v.target = null;
+        // Turn the short way round: longitude wraps, so pick the smaller of the two directions.
+        const dx = ((v.target[0] - v.rot[0] + 540) % 360) - 180;
+        const dy = v.target[1] - v.rot[1];
+        v.rot = [v.rot[0] + dx * 0.05, v.rot[1] + dy * 0.05];
+        if (Math.abs(dx) < 0.05 && Math.abs(dy) < 0.05) v.target = null;
       } else if (v.spinning && !v.dragging) {
         v.rot = [v.rot[0] + 0.05, v.rot[1]];
       }
-      camMix += ((rp ? 1 : 0) - camMix) * 0.05;
+      camMix += ((rp ? 1 : 0) - camMix) * (rp ? 0.05 : 0.025); // leave more gently than it arrives
       if (camMix < 0.002) camMix = 0;
       const mix = camMix * camMix * (3 - 2 * camMix);
       let rot: [number, number] = v.rot;
@@ -217,7 +225,7 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
       const r = (w / 2) * 0.92 * v.scale;
       const cx = w / 2;
       const cy = w / 2 + (w * 0.68 - w / 2) * mix; // the plane sits low, so you see ahead of it
-      const proj = geoOrthographic().translate([cx, cy]).scale(r).rotate([rot[0], rot[1], heading * mix]).clipAngle(90);
+      const proj = geoOrthographic().translate([cx, cy]).scale(r).rotate([rot[0], rot[1], wrap180(heading) * mix]).clipAngle(90);
       projRef.current = proj;
       const path = geoPath(proj, ctx);
       ctx.clearRect(0, 0, w, w);
@@ -271,24 +279,25 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
         ctx.globalAlpha = dim ? 0.18 : t.past && !on ? 0.5 : 1;
         const replayingThis = !!rp && rp.id === t.id;
         ctx.beginPath();
-        if (replayingThis && flight) {
-          // faint full route, bright part already flown
-          path(lineOf(t)); ctx.strokeStyle = t.color; ctx.globalAlpha = 0.25; ctx.lineWidth = 2; ctx.stroke();
-          ctx.globalAlpha = 1; ctx.beginPath();
-          path({ type: 'LineString', coordinates: flight.upTo });
-          ctx.strokeStyle = t.color; ctx.lineWidth = 3.6; ctx.lineCap = 'round'; ctx.stroke();
+        if (replayingThis) {
+          // the whole route stays lightly shaded; the part already flown is brighter
+          path(lineOf(t)); ctx.strokeStyle = t.color; ctx.globalAlpha = 0.25; ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.stroke();
+          if (flight) {
+            ctx.globalAlpha = 1; ctx.beginPath();
+            path({ type: 'LineString', coordinates: flight.upTo });
+            ctx.strokeStyle = t.color; ctx.lineWidth = 3.6; ctx.stroke();
+          }
         } else {
           path(lineOf(t));
           ctx.strokeStyle = t.color; ctx.lineWidth = on ? 3.2 : 2; ctx.lineCap = 'round'; ctx.stroke();
         }
-        const reached = (p: GlobePoint) => replayingThis && rp!.stops.some((s) => s.name === p.name && s.pos[0] === p.lng && s.pos[1] === p.lat && s.u <= progress);
         for (const p of dedupe(t.points)) {
           const xy = proj(lonLat(p));
           if (!xy || geoDistance(lonLat(p), [-rot[0], -rot[1]]) > Math.PI / 2) continue;
           ctx.beginPath(); ctx.arc(xy[0], xy[1], on ? 4.5 : 3.2, 0, Math.PI * 2);
           ctx.fillStyle = '#fff'; ctx.fill();
           ctx.lineWidth = 2; ctx.strokeStyle = t.color; ctx.stroke();
-          if (on && (!replayingThis || reached(p))) {
+          if (on) {
             ctx.font = '600 11px Inter, system-ui, sans-serif';
             ctx.fillStyle = '#1f2937'; ctx.textAlign = 'center';
             ctx.fillText(p.name, xy[0], xy[1] - 9);
@@ -296,31 +305,27 @@ export default function TripGlobe({ trips }: { trips: GlobeTrip[] }) {
         }
         ctx.globalAlpha = 1;
       }
-      // the plane, seen from behind and above (nose to the top of the screen)
-      if (rp && flight && geoDistance(flight.pos, [-rot[0], -rot[1]]) < Math.PI / 2) {
-        const a = proj(flight.pos); const b = proj(flight.ahead);
+      // the plane: the same outline icon as the Ask Aero button (blue tail, red nose),
+      // seen from behind and above. It stays (fading) while the camera pulls away.
+      const shownFlight = flight ?? (camMix > 0.02 ? lastFlight : null);
+      if (shownFlight && geoDistance(shownFlight.pos, [-rot[0], -rot[1]]) < Math.PI / 2) {
+        const a = proj(shownFlight.pos); const b = proj(shownFlight.ahead);
         if (a && b) {
           const ang = Math.hypot(b[0] - a[0], b[1] - a[1]) > 0.01 ? Math.atan2(b[1] - a[1], b[0] - a[0]) : -Math.PI / 2;
-          const k = 1 + 1.0 * mix;
-          ctx.save(); ctx.translate(a[0], a[1]); ctx.rotate(ang); ctx.scale(k, k * Math.cos((bank * Math.PI) / 180));
-          ctx.shadowColor = 'rgba(20,40,90,0.35)'; ctx.shadowBlur = 10 * mix; ctx.shadowOffsetX = 0; ctx.shadowOffsetY = 12 * mix;
-          ctx.fillStyle = '#fff'; ctx.strokeStyle = '#dc2626'; ctx.lineWidth = 1.5 / k;
-          ctx.beginPath();
-          ctx.moveTo(11, 0); ctx.lineTo(-3, -3); ctx.lineTo(-4, -10); ctx.lineTo(-7, -10); ctx.lineTo(-6, -2.5); ctx.lineTo(-10, -1.8); ctx.lineTo(-11, -4); ctx.lineTo(-13, -4); ctx.lineTo(-13, 4); ctx.lineTo(-11, 4); ctx.lineTo(-10, 1.8); ctx.lineTo(-6, 2.5); ctx.lineTo(-7, 10); ctx.lineTo(-4, 10); ctx.lineTo(-3, 3);
-          ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
+          const px = 24 + 22 * mix; // size on screen
+          ctx.save();
+          ctx.globalAlpha = rp ? 1 : mix;
+          ctx.translate(a[0], a[1]); ctx.rotate(ang);
+          ctx.scale(1, Math.cos((bank * Math.PI) / 180)); // wings narrow in a bank
+          ctx.rotate(Math.PI / 4); // the icon's nose points up-right
+          ctx.scale(px / 24, px / 24); ctx.translate(-12, -12);
+          ctx.shadowColor = 'rgba(20,40,90,0.35)'; ctx.shadowBlur = 8 * mix; ctx.shadowOffsetY = 10 * mix;
+          const stroke = ctx.createLinearGradient(3, 21, 21, 3);
+          stroke.addColorStop(0.5, '#2563eb'); stroke.addColorStop(0.5, '#dc2626');
+          ctx.strokeStyle = stroke; ctx.lineWidth = 1.2; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+          ctx.stroke(getPlanePath());
+          ctx.restore();
         }
-      }
-      // where we're heading
-      if (rp && mix > 0.6) {
-        const next = rp.stops.find((st) => st.u > progress + 1e-6);
-        ctx.save();
-        ctx.globalAlpha = Math.min(1, (mix - 0.6) / 0.4);
-        ctx.font = '600 13px Inter, system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.shadowColor = 'rgba(15,30,70,0.5)'; ctx.shadowBlur = 6;
-        ctx.fillStyle = '#fff';
-        ctx.fillText(next ? `Heading to ${next.name}` : `Arrived in ${rp.stops[rp.stops.length - 1].name}`, w / 2, 26);
-        ctx.restore();
       }
       // edge shading
       ctx.beginPath(); path({ type: 'Sphere' }); ctx.strokeStyle = 'rgba(37,87,214,0.25)'; ctx.lineWidth = 1; ctx.stroke();
