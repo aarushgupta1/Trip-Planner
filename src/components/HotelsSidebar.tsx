@@ -91,14 +91,10 @@ export default function HotelsSidebar({
     <div className={['flex flex-col bg-white dark:bg-gray-900 h-full', sheet ? 'w-full min-h-0 flex-1' : 'w-60 border-r border-gray-200 dark:border-gray-800 shrink-0'].join(' ')}>
       {/* Phones: a clear title bar with a close button, always at the top. */}
       {sheet && onClose && (
-        <div className="flex items-center justify-between border-b border-gray-200 dark:border-gray-800 px-4 py-2.5 shrink-0">
-          <span className="text-sm font-bold text-gray-900 dark:text-gray-100">Lodgings &amp; documents</span>
-          <button
-            onClick={onClose}
-            aria-label="Close"
-            className="flex items-center gap-1 rounded-lg bg-gray-100 dark:bg-gray-800 px-2.5 py-1.5 text-xs font-semibold text-gray-600 dark:text-gray-300 active:bg-gray-200"
-          >
-            <X size={14} /> Close
+        <div className="flex items-center justify-between border-b border-gray-100 dark:border-gray-800 px-4 py-3 shrink-0">
+          <h2 className="text-sm font-bold text-gray-900 dark:text-gray-100">Lodgings &amp; documents</h2>
+          <button onClick={onClose} aria-label="Close" className="rounded-lg p-1 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200">
+            <X size={18} />
           </button>
         </div>
       )}

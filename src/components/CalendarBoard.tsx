@@ -146,8 +146,9 @@ function TempToggle() {
 
 const TRIP_PAD_KEY = '0001-01-01';
 
-// One notepad for the whole trip, pinned bottom right. Opens as a small card.
-function TravelPad({ value, onChange, onCommit, right, bottom }: { value: string; onChange: (v: string) => void; onCommit: (v: string) => void; right: number; bottom: number }) {
+// One notepad for the whole trip, pinned bottom right. On wider screens it opens
+// as a small card; on phones as a bottom sheet, like Photos and Aero.
+function TravelPad({ value, onChange, onCommit, right, bottom, onSize, otherPanelOpen }: { otherPanelOpen: boolean; value: string; onChange: (v: string) => void; onCommit: (v: string) => void; right: number; bottom: number; onSize: (key: string, right: number, bottom: number) => void }) {
   const [open, setOpen] = useState(false);
   // What's in the box while you type. Other people's edits arrive through `value`
   // and replace it, except while your cursor is in the box (so it never jumps).
@@ -164,37 +165,58 @@ function TravelPad({ value, onChange, onCommit, right, bottom }: { value: string
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(() => onCommit(v), 700); // saved as you go, so others see it
   };
+  // Opening Aero, Photos or Lodgings tucks the pad away so sheets never stack.
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (otherPanelOpen) setOpen(false);
+  }, [otherPanelOpen]);
+  const close = () => { if (saveTimer.current) clearTimeout(saveTimer.current); onCommit(draft); setOpen(false); };
+  const box = (autoFocus: boolean) => (
+    <textarea
+      autoFocus={autoFocus}
+      value={draft}
+      onChange={(e) => type(e.target.value)}
+      onFocus={() => { focused.current = true; }}
+      onBlur={(e) => { focused.current = false; if (saveTimer.current) clearTimeout(saveTimer.current); onCommit(e.target.value); }}
+      rows={8}
+      placeholder="Notes for the whole trip…"
+      // 16px on phones keeps iOS from zooming the page when you tap in.
+      className="w-full resize-none rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-2 text-xs max-sm:text-base leading-relaxed text-gray-700 outline-none placeholder:text-xs focus:ring-2 focus:ring-blue-500 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 max-sm:h-full max-sm:min-h-0"
+    />
+  );
   return (
-    <div className="fixed z-40 flex flex-col items-end gap-2 max-sm:!right-3" style={{ right, bottom }}>
-      {open && (
-        <div className="w-72 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-gray-200 bg-white p-3 shadow-xl dark:border-gray-700 dark:bg-gray-900">
-          <div className="mb-1.5 flex items-center justify-between">
-            <span className="text-xs font-semibold text-gray-700 dark:text-gray-200">Travelpad</span>
-            <button onClick={() => { if (saveTimer.current) clearTimeout(saveTimer.current); onCommit(draft); setOpen(false); }} aria-label="Close travelpad" className="rounded p-0.5 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"><X size={14} /></button>
+    <>
+      <div className="fixed z-40 flex flex-col items-end gap-2 max-sm:!right-3" style={{ right, bottom }}>
+        {open && (
+          <div className="max-sm:hidden w-72 rounded-2xl border border-gray-200 bg-white p-3 shadow-xl dark:border-gray-700 dark:bg-gray-900">
+            <div className="mb-1.5 flex items-center justify-between">
+              <span className="text-xs font-semibold text-gray-700 dark:text-gray-200">Travelpad</span>
+              <button onClick={close} aria-label="Close travelpad" className="rounded p-0.5 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"><X size={14} /></button>
+            </div>
+            {box(true)}
           </div>
-          <textarea
-            autoFocus
-            value={draft}
-            onChange={(e) => type(e.target.value)}
-            onFocus={() => { focused.current = true; }}
-            onBlur={(e) => { focused.current = false; if (saveTimer.current) clearTimeout(saveTimer.current); onCommit(e.target.value); }}
-            rows={8}
-            placeholder="Notes for the whole trip…"
-            className="w-full resize-none rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-2 text-xs leading-relaxed text-gray-700 outline-none focus:ring-2 focus:ring-blue-500 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200"
-          />
-        </div>
-      )}
-      <button
-        onClick={() => setOpen((o) => !o)}
-        aria-expanded={open}
-        className="flex items-center gap-1.5 rounded-full border border-gray-200 bg-white px-3.5 py-2 text-xs font-semibold text-gray-600 shadow-md transition-transform hover:scale-105 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300"
-        title="Trip notes"
-      >
-        <Pencil size={12} />
-        Travelpad
-        {draft.trim() && <span className="h-1.5 w-1.5 rounded-full bg-blue-600" aria-hidden />}
-      </button>
-    </div>
+        )}
+        <button
+          onClick={() => (open ? close() : setOpen(true))}
+          aria-expanded={open}
+          className="flex items-center gap-1.5 rounded-full border border-gray-200 bg-white px-3.5 py-2 text-xs font-semibold text-gray-600 shadow-md transition-transform hover:scale-105 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300"
+          title="Trip notes"
+        >
+          <Pencil size={12} />
+          Travelpad
+          {draft.trim() && <span className="h-1.5 w-1.5 rounded-full bg-blue-600" aria-hidden />}
+        </button>
+      </div>
+      <div className="sm:hidden">
+        <SlideIn open={open} label="Travelpad" storageKey="travelpad" defaultWidth={320} minWidth={280} onSize={onSize}>
+          <div className="flex items-center justify-between border-b border-gray-100 px-4 py-3 dark:border-gray-800">
+            <h2 className="text-sm font-bold text-gray-900 dark:text-gray-100">Travelpad</h2>
+            <button onClick={close} aria-label="Close travelpad" className="rounded-lg p-1 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"><X size={18} /></button>
+          </div>
+          <div className="min-h-0 flex-1 p-3">{box(false)}</div>
+        </SlideIn>
+      </div>
+    </>
   );
 }
 
@@ -1093,7 +1115,7 @@ export default function CalendarBoard({
               </div>
               <SyncStatus sync={sync} isOnline={isOnline} />
             </div>
-            <TravelPad value={padText} onChange={updatePad} onCommit={commitPad} right={20 + dockRight} bottom={40 + dockBottom} />
+            <TravelPad value={padText} onChange={updatePad} onCommit={commitPad} right={20 + dockRight} bottom={40 + dockBottom} onSize={onSheetSize} otherPanelOpen={showGuide || showMemories || sidebarOpen} />
             {!isOnline && (
               <div className="flex items-center justify-center gap-2 bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200 dark:border-amber-800 px-3 py-1.5 text-amber-800 dark:text-amber-300 text-xs shrink-0">
                 <WifiOff size={13} className="shrink-0" />
