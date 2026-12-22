@@ -191,7 +191,7 @@ function TravelPad({ tripId, right, bottom, onSize, otherPanelOpen }: { tripId: 
         {open && (
           <div className="max-sm:hidden w-72 rounded-2xl border border-gray-200 bg-white p-3 shadow-xl dark:border-gray-700 dark:bg-gray-900">
             <div className="mb-1.5 flex items-center justify-between">
-              <span className="text-xs font-semibold text-gray-700 dark:text-gray-200">Travelpad <span className="font-normal text-gray-400">· shared, live</span></span>
+              <span className="text-xs font-semibold text-gray-700 dark:text-gray-200">Travelpad</span>
               <button onClick={() => setOpen(false)} aria-label="Close travelpad" className="rounded p-0.5 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"><X size={14} /></button>
             </div>
             {box(true)}
